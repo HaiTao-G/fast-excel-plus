@@ -1,9 +1,9 @@
 # fast-excel-plus
 
 [![License](https://img.shields.io/badge/license-Apache%202-blue.svg)](https://www.apache.org/licenses/LICENSE-2.0)
-[![Maven Central](https://img.shields.io/maven-central/v/cn.allbs/allbs-excel.svg)](https://search.maven.org/artifact/cn.allbs/allbs-excel)
+[![Maven Central](https://img.shields.io/maven-central/v/io.gitee.haitao1997/fast-excel-plus.svg)](https://central.sonatype.com/artifact/io.gitee.haitao1997/fast-excel-plus)
 
-基于 [FastExcel](https://github.com/apache/fesod) 的 Spring Boot Excel 导入导出增强工具，通过注解即可实现 Excel 的导入导出功能。
+基于 [FastExcel](https://github.com/apache/fesod) 的实现导入导出增强工具，通过注解即可实现 Excel 的导入导出功能。
 
 ## ✨ 特性
 
@@ -1864,114 +1864,6 @@ public void exportMultiSheet(HttpServletResponse response) throws IOException {
 - ✅ 支持自定义关联键
 - ✅ 灵活的 Sheet 配置
 
-### 十一、更新日志
-
-#### [2.2.0] - 2025-11-17
-
-**新增**:
-- ✨ 新增 `@ExcelValidation` 注解 - Excel 数据验证
-  - 支持下拉列表、数值范围、整数、小数、日期、时间、文本长度、自定义公式等验证类型
-  - 支持自定义错误提示和输入提示
-  - 支持自定义验证范围（起始行和结束行）
-- ✨ 新增 `@RelatedSheet` 注解 - 多 Sheet 关联导出
-  - 将主表和关联数据自动导出到不同 Sheet
-  - 支持创建超链接跳转到关联 Sheet
-  - 支持一对多关系
-  - 支持自定义关联键和子表关联键
-- ✨ 新增 `@SheetRelation` 注解 - Sheet 关系配置
-  - 支持配置多个 Sheet 之间的关系
-  - 支持自动创建目录 Sheet
-- ✨ 新增 `ExcelValidationWriteHandler` - 数据验证处理器
-  - 自动分析字段上的 `@ExcelValidation` 注解
-  - 根据验证类型创建相应的验证约束
-  - 应用验证规则到 Excel 单元格
-- ✨ 新增 `MultiSheetRelationProcessor` - 多 Sheet 关联处理器
-  - 自动提取关联数据到独立 Sheet
-  - 创建 Sheet 间的超链接
-  - 支持创建目录 Sheet
-- ✨ 新增 `ValidationType` 枚举 - 数据验证类型定义
-- ✨ 新增 `@NestedProperty` 注解 - 嵌套对象字段提取
-  - 支持从嵌套对象、集合、Map、数组中提取字段值
-  - 支持多层嵌套对象访问（如：`dept.leader.name`）
-  - 支持集合索引访问（如：`skills[0]`）
-  - 支持集合全部元素拼接（如：`skills[*]`）
-  - 支持 Map 键值访问（如：`properties[city]`）
-  - 支持自定义分隔符和最大拼接数量
-- ✨ 新增 `@FlattenProperty` 注解 - 嵌套对象自动展开
-  - 自动展开嵌套对象的所有 `@ExcelProperty` 字段
-  - 支持字段名前缀和后缀
-  - 支持递归展开多层嵌套对象
-  - 支持最大递归深度控制
-- ✨ 新增 `@FlattenList` 注解 - List 实体展开
-  - 将 List 集合展开为多行
-  - 自动合并重复的单元格
-  - 支持多个 List 同时展开
-  - 支持三种多 List 合并策略（MAX_LENGTH、MIN_LENGTH、CARTESIAN）
-  - 支持最大行数限制
-- ✨ 新增 `@ConditionalStyle` 注解 - 条件样式
-  - 根据单元格值自动应用不同样式
-  - 支持背景色、字体颜色、加粗、对齐方式等样式设置
-  - 支持精确匹配、数值比较、区间、正则表达式等条件
-  - 支持条件优先级设置
-- ✨ 新增 `@DynamicHeaders` 注解 - 动态表头
-  - 根据数据动态生成表头列
-  - 支持从数据自动提取、预定义、混合三种策略
-  - 支持表头前缀、后缀、排序、列数限制
-  - 适用于 EAV 模型、自定义字段等场景
-- ✨ 新增 `NestedObjectConverter` - 嵌套对象转换器
-- ✨ 新增 `FlattenFieldProcessor` - 对象展开字段处理器
-- ✨ 新增 `ListEntityExpander` - List 实体展开工具
-- ✨ 新增 `NestedFieldResolver` - 嵌套字段解析器
-- ✨ 新增 `ConditionalStyleWriteHandler` - 条件样式处理器
-- ✨ 新增 `DynamicHeaderProcessor` - 动态表头处理器
-- ✨ 新增 `ListMergeCellWriteHandler` - List 合并单元格处理器
-- ✨ 新增 `NestedObjectReadConverter` - 嵌套对象导入转换器
-  - 支持导入时自动创建嵌套对象
-  - 支持多层嵌套路径解析
-  - 自动类型转换
-- ✨ 新增 `FlattenListReadListener` - List 聚合导入监听器
-  - 将多行 Excel 数据聚合回包含 List 的对象
-  - 自动识别并分组相关行
-  - 支持复杂嵌套结构
-
-**优化**:
-- 🔧 将 `ListEntityExpander.analyzeClass()` 方法改为 public，方便外部调用
-
-**文档**:
-- 📖 新增 `USAGE.md` 嵌套对象导出完整使用指南
-- 📖 更新 `README.md` 添加数据验证、多 Sheet 关联导出、条件样式、动态表头和导入增强功能说明
-- 📖 allbs-excel-test 项目新增 11 个测试接口（9 导出 + 2 导入）和完整前端演示页面
-
-#### [3.0.0] - 2025-11-15
-
-**新增**:
-- ✨ 支持空数据导出带表头的 Excel
-- ✨ 新增 `@Sheet.clazz` 属性用于指定数据类型
-- ✨ 同时支持 Spring Boot 2.x 和 3.x
-- ✨ 新增字典转换功能（`@ExcelDict` + `DictConverter`）
-- ✨ 新增数据脱敏功能（`@Desensitize` + `DesensitizeConverter`）
-- ✨ 支持手机号、身份证、邮箱、银行卡等多种脱敏类型
-- ✨ 支持自定义脱敏规则
-- ✨ 新增 `onlyExcelProperty` 配置，支持只导出有 `@ExcelProperty` 注解的字段
-- ✨ 支持非连续的列索引（如：1、2、7、11）
-- ✨ 新增合并单元格功能（`@ExcelMerge` + `MergeCellWriteHandler`）
-- ✨ 支持同值自动合并，支持依赖关系合并
-- ✨ 新增导出进度回调功能（`@ExportProgress` + `ExportProgressListener`）
-- ✨ 支持实时监听导出进度，适用于大数据量导出场景
-- ✨ 支持与 WebSocket、SSE 等技术结合实现实时进度推送
-- ✨ 增强动态文件名功能，新增预定义变量（`#now`, `#today`, `#timestamp`, `#uuid`）
-- ✨ 新增自定义函数（`#formatDate()`, `#formatDateTime()`, `#sanitize()`, `#timestamp()`）
-- ✨ 支持更丰富的 SpEL 表达式（字符串操作、条件表达式、数学运算、集合操作）
-
-**升级**:
-- ⬆️ EasyExcel 升级到 4.0.3
-- ⬆️ Lombok 升级到 1.18.36
-- ⬆️ 移除 allbs-common 依赖
-
-**修复**:
-- 🐛 修复空 List 无法导出的问题
-- 🐛 修复 Maven 部署配置问题
-
 ## 🤝 贡献
 
 欢迎提交 Issue 和 Pull Request！
@@ -1982,7 +1874,7 @@ public void exportMultiSheet(HttpServletResponse response) throws IOException {
 
 ## 👨‍💻 作者
 
-- **ChenQi** - [GitHub](https://github.com/chenqi92)
+- **HaiTao_G** - [GitHub](https://github.com/HaiTao-G)
 
 ## 🙏 致谢
 
@@ -1991,5 +1883,6 @@ public void exportMultiSheet(HttpServletResponse response) throws IOException {
 
 ## 📮 联系方式
 
-- Email: chenqi92104@icloud.com
-- GitHub: https://github.com/chenqi92/allbs-excel
+- Email: haitao.ght@gmail.com
+
+- GitHub: https://github.com/HaiTao-G/fast-excel-plus
