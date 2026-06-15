@@ -992,7 +992,7 @@ public class UserDTO {
 可以在 `application.yml` 中进行全局配置：
 
 ```yaml
-allbs:
+fast-excel-plus:
   excel:
     # Excel 模板文件路径
     template-path: excel/
@@ -1002,10 +1002,10 @@ allbs:
 
 #### 4.2 配置属性说明
 
-| 属性 | 类型 | 默认值 | 说明 |
-|------|------|--------|------|
-| `allbs.excel.template-path` | String | `excel/` | Excel 模板文件路径 |
-| `allbs.excel.i18n-enabled` | Boolean | `false` | 是否启用国际化 |
+| 属性                                    | 类型 | 默认值 | 说明 |
+|---------------------------------------|------|--------|------|
+| `fast-excel-plus.excel.template-path` | String | `excel/` | Excel 模板文件路径 |
+| `fast-excel-plus.excel.i18n-enabled`         | Boolean | `false` | 是否启用国际化 |
 
 ### 五、常见问题
 
