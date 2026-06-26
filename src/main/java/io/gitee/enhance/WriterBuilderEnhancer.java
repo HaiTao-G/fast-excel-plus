@@ -7,6 +7,8 @@ import cn.idev.excel.write.builder.ExcelWriterSheetBuilder;
 
 import javax.servlet.http.HttpServletResponse;
 
+import io.gitee.programmatic.ExportConfig;
+
 /**
  * ExcelWriterBuilder 增强
  *
@@ -40,5 +42,18 @@ public interface WriterBuilderEnhancer {
      */
     ExcelWriterSheetBuilder enhanceSheet(ExcelWriterSheetBuilder writerSheetBuilder, Integer sheetNo, String sheetName,
                                          Class<?> dataClass, String template, Class<? extends HeadGenerator> headEnhancerClass);
+
+    /**
+     * ExcelWriterBuilder 增强（编程式导出）
+     *
+     * @param writerBuilder ExcelWriterBuilder
+     * @param config        编程式导出配置
+     * @param templatePath  模板地址
+     * @return ExcelWriterBuilder
+     */
+    default ExcelWriterBuilder enhanceExcel(ExcelWriterBuilder writerBuilder, ExportConfig config,
+                                            String templatePath) {
+        return writerBuilder;
+    }
 
 }

@@ -5,6 +5,8 @@ import io.gitee.config.ExcelConfigProperties;
 import io.gitee.enhance.DefaultWriterBuilderEnhancer;
 import io.gitee.enhance.WriterBuilderEnhancer;
 import io.gitee.handle.*;
+import io.gitee.programmatic.ExcelExportEngine;
+import io.gitee.programmatic.FastExcelPlus;
 import io.gitee.head.I18nHeaderCellWriteHandler;
 import cn.idev.excel.converters.Converter;
 import lombok.RequiredArgsConstructor;
@@ -16,6 +18,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
 
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -105,6 +108,21 @@ public class ExcelHandlerConfiguration {
     @Order(6)
     public SingleSheetWriteHandler singleSheetWriteHandler() {
         return new SingleSheetWriteHandler(configProperties, converterProvider, writerBuilderEnhancer());
+    }
+
+    /**
+     * 编程式导出引擎
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public ExcelExportEngine excelExportEngine(ObjectProvider<I18nHeaderCellWriteHandler> i18nProvider) {
+        ExcelExportEngine engine = new ExcelExportEngine(
+                configProperties,
+                converterProvider.getIfAvailable(Collections::emptyList),
+                writerBuilderEnhancer());
+        i18nProvider.ifAvailable(engine::setI18nHeaderCellWriteHandler);
+        FastExcelPlus.setDefaultEngine(engine);
+        return engine;
     }
 
     /**

@@ -1,0 +1,522 @@
+package io.gitee.programmatic;
+
+import cn.idev.excel.ExcelWriter;
+import cn.idev.excel.FastExcel;
+import cn.idev.excel.annotation.ExcelProperty;
+import cn.idev.excel.converters.Converter;
+import cn.idev.excel.write.builder.ExcelWriterBuilder;
+import cn.idev.excel.write.builder.ExcelWriterSheetBuilder;
+import cn.idev.excel.write.handler.WriteHandler;
+import cn.idev.excel.write.metadata.WriteSheet;
+import io.gitee.annotation.*;
+import io.gitee.config.ExcelConfigProperties;
+import io.gitee.convert.LocalDateStringConverter;
+import io.gitee.convert.LocalDateTimeStringConverter;
+import io.gitee.convert.NestedObjectConverter;
+import io.gitee.enhance.DefaultWriterBuilderEnhancer;
+import io.gitee.enhance.WriterBuilderEnhancer;
+import io.gitee.handle.*;
+import io.gitee.head.HeadGenerator;
+import io.gitee.head.HeadMeta;
+import io.gitee.head.I18nHeaderCellWriteHandler;
+import io.gitee.util.DynamicHeaderProcessor;
+import io.gitee.util.FlattenFieldProcessor;
+import io.gitee.util.ListEntityExpander;
+import io.gitee.util.MultiSheetRelationProcessor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.BeanUtils;
+import org.springframework.context.ApplicationContext;
+import org.springframework.context.ApplicationContextAware;
+import org.springframework.util.StringUtils;
+
+import org.apache.poi.ss.usermodel.Workbook;
+import org.apache.poi.ss.util.CellRangeAddress;
+import cn.idev.excel.write.style.column.LongestMatchColumnWidthStyleStrategy;
+import java.io.*;
+import java.lang.annotation.Annotation;
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
+import java.lang.reflect.Proxy;
+import java.util.*;
+import java.util.stream.Collectors;
+
+/**
+ * Excel 编程式导出核心引擎
+ * <p>
+ * 从 AbstractSheetWriteHandler 中抽取的核心构建逻辑，不依赖注解和 Spring MVC。
+ * 非 Spring 环境可直接 new ExcelExportEngine() 使用，Spring 环境由自动配置注入。
+ * </p>
+ *
+ * @author HaiTao_G
+ * @since 2.1.0
+ */
+@Slf4j
+public class ExcelExportEngine implements ApplicationContextAware {
+
+    private final String templatePath;
+    private final List<Converter<?>> customConverters;
+    private final WriterBuilderEnhancer enhancer;
+    private ApplicationContext applicationContext;
+    private I18nHeaderCellWriteHandler i18nHeaderCellWriteHandler;
+
+    public ExcelExportEngine(ExcelConfigProperties configProperties,
+                             List<Converter<?>> converters,
+                             WriterBuilderEnhancer enhancer) {
+        this.templatePath = configProperties != null ? configProperties.getTemplatePath() : "excel";
+        this.customConverters = converters != null ? converters : Collections.emptyList();
+        this.enhancer = enhancer != null ? enhancer : new DefaultWriterBuilderEnhancer();
+    }
+
+    public ExcelExportEngine() {
+        this(null, null, null);
+    }
+
+    @Override
+    public void setApplicationContext(ApplicationContext applicationContext) {
+        this.applicationContext = applicationContext;
+    }
+
+    public void setI18nHeaderCellWriteHandler(I18nHeaderCellWriteHandler handler) {
+        this.i18nHeaderCellWriteHandler = handler;
+    }
+
+    // ========== 核心导出方法 ==========
+
+    /**
+     * 导出到任意 OutputStream
+     */
+    public void export(ExportConfig config, OutputStream outputStream) {
+        Objects.requireNonNull(config, "ExportConfig must not be null");
+        Objects.requireNonNull(outputStream, "OutputStream must not be null");
+
+        ExcelWriter writer = buildWriter(config, outputStream);
+        for (SheetConfig sheetConfig : config.getSheets()) {
+            List<?> data = sheetConfig.getData();
+            Class<?> dataClass = sheetConfig.getDataClass();
+
+            if (dataClass != null && hasAnnotationOnFields(dataClass, DynamicHeaders.class)) {
+                writeDynamicHeaders(writer, sheetConfig, config);
+            } else if (dataClass != null && hasAnnotationOnFields(dataClass, FlattenList.class)) {
+                writeFlattenList(writer, sheetConfig, config);
+            } else if (dataClass != null && hasAnnotationOnFields(dataClass, FlattenProperty.class)) {
+                writeFlattenProperty(writer, sheetConfig, config);
+            } else if (dataClass != null && hasAnnotationOnFields(dataClass, RelatedSheet.class)) {
+                writeRelatedSheet(writer, sheetConfig, config);
+            } else {
+                WriteSheet sheet = buildSheet(sheetConfig, config);
+                if (config.isFill()) {
+                    writer.fill(data, sheet);
+                } else {
+                    writer.write(data, sheet);
+                }
+            }
+        }
+        writer.finish();
+    }
+
+    /**
+     * 导出到 HttpServletResponse，自动设置响应头
+     */
+    public void export(ExportConfig config, javax.servlet.http.HttpServletResponse response) throws IOException {
+        Objects.requireNonNull(config, "ExportConfig must not be null");
+        Objects.requireNonNull(response, "HttpServletResponse must not be null");
+
+        String fileName = config.getFileName() != null ? config.getFileName() : UUID.randomUUID().toString();
+        String fullFileName = java.net.URLEncoder.encode(fileName, "UTF-8") + config.getSuffix().getValue();
+        String contentType = org.springframework.http.MediaTypeFactory.getMediaType(fullFileName)
+                .map(org.springframework.http.MediaType::toString)
+                .orElse("application/vnd.ms-excel");
+        response.setContentType(contentType);
+        response.setCharacterEncoding("utf-8");
+        response.setHeader(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION,
+                "attachment;filename*=utf-8''" + fullFileName);
+        response.setHeader(org.springframework.http.HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS,
+                org.springframework.http.HttpHeaders.CONTENT_DISPOSITION);
+
+        export(config, (OutputStream) response.getOutputStream());
+    }
+
+    /**
+     * 导出为 InputStream（内部使用 ByteArrayOutputStream 缓冲）
+     */
+    public InputStream exportAsInputStream(ExportConfig config) {
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        export(config, bos);
+        return new ByteArrayInputStream(bos.toByteArray());
+    }
+
+    /**
+     * 导出到文件
+     */
+    public void exportToFile(ExportConfig config, String filePath) throws IOException {
+        try (FileOutputStream fos = new FileOutputStream(filePath)) {
+            export(config, fos);
+        }
+    }
+
+    // ========== Writer 构建 ==========
+
+    private ExcelWriter buildWriter(ExportConfig config, OutputStream os) {
+        ExcelWriterBuilder builder = FastExcel.write(os)
+                .registerConverter(LocalDateStringConverter.INSTANCE)
+                .registerConverter(LocalDateTimeStringConverter.INSTANCE)
+                .registerConverter(new NestedObjectConverter())
+                .autoCloseStream(true)
+                .excelType(config.getSuffix())
+                .inMemory(config.isInMemory());
+
+        if (StringUtils.hasText(config.getPassword())) {
+            builder.password(config.getPassword());
+        }
+        if (!config.getIncludeFields().isEmpty()) {
+            builder.includeColumnFieldNames(config.getIncludeFields());
+        }
+        if (!config.getExcludeFields().isEmpty()) {
+            builder.excludeColumnFieldNames(config.getExcludeFields());
+        }
+
+        for (Class<? extends WriteHandler> clazz : config.getWriteHandlerClasses()) {
+            builder.registerWriteHandler(BeanUtils.instantiateClass(clazz));
+        }
+        if (config.isI18nHeader() && i18nHeaderCellWriteHandler != null) {
+            builder.registerWriteHandler(i18nHeaderCellWriteHandler);
+        }
+
+        WatermarkConfig watermark = config.getWatermark();
+        if (watermark != null && watermark.isEnabled() && StringUtils.hasText(watermark.getText())) {
+            builder.registerWriteHandler(new ExcelWatermarkWriteHandler(toExcelWatermarkAnnotation(watermark)));
+        }
+
+        for (Converter<?> converter : customConverters) {
+            builder.registerConverter(converter);
+        }
+        for (Class<? extends Converter> clazz : config.getConverterClasses()) {
+            builder.registerConverter(BeanUtils.instantiateClass(clazz));
+        }
+
+        if (StringUtils.hasText(config.getTemplate())) {
+            try {
+                String path = templatePath + File.separator + config.getTemplate();
+                InputStream inputStream;
+                if (applicationContext != null) {
+                    inputStream = new org.springframework.core.io.ClassPathResource(path).getInputStream();
+                } else {
+                    inputStream = Thread.currentThread().getContextClassLoader().getResourceAsStream(path);
+                }
+                if (inputStream != null) {
+                    builder.withTemplate(inputStream);
+                }
+            } catch (IOException e) {
+                throw new io.gitee.kit.ExcelException("Failed to load template: " + e.getMessage());
+            }
+        }
+
+        builder = enhancer.enhanceExcel(builder, config, templatePath);
+        return builder.build();
+    }
+
+    // ========== Sheet 构建 ==========
+
+    private WriteSheet buildSheet(SheetConfig sheetConfig, ExportConfig config) {
+        Integer sheetNo = sheetConfig.getSheetNo() >= 0 ? sheetConfig.getSheetNo() : null;
+        String sheetName = sheetConfig.getSheetName();
+        String template = config.getTemplate();
+        Class<?> dataClass = sheetConfig.getDataClass();
+
+        ExcelWriterSheetBuilder writerSheetBuilder = StringUtils.hasText(template)
+                ? FastExcel.writerSheet(sheetNo)
+                : FastExcel.writerSheet(sheetNo, sheetName);
+
+        // HeadGenerator
+        Class<? extends HeadGenerator> headGenerateClass = null;
+        if (sheetConfig.getHeadGenerateClass() != null && isNotInterface(sheetConfig.getHeadGenerateClass())) {
+            headGenerateClass = sheetConfig.getHeadGenerateClass();
+        } else if (config.getHeadGeneratorClass() != null && isNotInterface(config.getHeadGeneratorClass())) {
+            headGenerateClass = config.getHeadGeneratorClass();
+        }
+        if (headGenerateClass != null) {
+            fillCustomHeadInfo(dataClass, headGenerateClass, writerSheetBuilder);
+        } else if (dataClass != null) {
+            writerSheetBuilder.head(dataClass);
+            boolean shouldOnlyExcelProperty = sheetConfig.isOnlyExcelProperty() || config.isOnlyExcelProperty();
+            if (shouldOnlyExcelProperty) {
+                writerSheetBuilder.excludeColumnFieldNames(getFieldsWithoutExcelProperty(dataClass));
+            }
+            if (!sheetConfig.getExcludes().isEmpty()) {
+                writerSheetBuilder.excludeColumnFieldNames(sheetConfig.getExcludes());
+            }
+            if (!sheetConfig.getIncludes().isEmpty()) {
+                writerSheetBuilder.includeColumnFieldNames(sheetConfig.getIncludes());
+            }
+        }
+
+        // AutoMerge
+        if ((sheetConfig.isAutoMerge() || config.isAutoMerge()) && dataClass != null) {
+            writerSheetBuilder.registerWriteHandler(new MergeCellWriteHandler(dataClass));
+        }
+
+        // ExcelValidation
+        if (dataClass != null && hasAnnotationOnFields(dataClass, ExcelValidation.class)) {
+            int startRow = sheetConfig.getValidationStartRow() >= 0 ? sheetConfig.getValidationStartRow() : 1;
+            int endRow = sheetConfig.getValidationEndRow() >= 0 ? sheetConfig.getValidationEndRow() : 65535;
+            writerSheetBuilder.registerWriteHandler(new ExcelValidationWriteHandler(dataClass, startRow, endRow));
+        }
+
+        // ConditionalStyle
+        if (dataClass != null && hasAnnotationOnFields(dataClass, ConditionalStyle.class)) {
+            writerSheetBuilder.registerWriteHandler(new ConditionalStyleWriteHandler(dataClass));
+        }
+
+        // ExcelImage
+        if (dataClass != null && hasAnnotationOnFields(dataClass, ExcelImage.class)) {
+            writerSheetBuilder.registerWriteHandler(new ImageWriteHandler(dataClass));
+        }
+
+        // ExcelLine
+        if (dataClass != null && hasAnnotationOnFields(dataClass, ExcelLine.class)) {
+            writerSheetBuilder.registerWriteHandler(new ExcelLineWriteHandler(dataClass));
+        }
+
+        // Charts
+        if (dataClass != null && !config.getCharts().isEmpty()) {
+            int totalRows = sheetConfig.getData() != null ? sheetConfig.getData().size() : 0;
+            for (ChartConfig chartConfig : config.getCharts()) {
+                if (totalRows > 0 && chartConfig.isEnabled() && StringUtils.hasText(chartConfig.getTitle())) {
+                    writerSheetBuilder.registerWriteHandler(
+                            new ExcelChartWriteHandler(toExcelChartAnnotation(chartConfig), dataClass, 1, totalRows));
+                }
+            }
+        }
+
+        // ExcelSheetStyle
+        if (dataClass != null && dataClass.isAnnotationPresent(ExcelSheetStyle.class)) {
+            writerSheetBuilder.registerWriteHandler(new ExcelSheetStyleWriteHandler(dataClass));
+        }
+
+        writerSheetBuilder = enhancer.enhanceSheet(writerSheetBuilder, sheetNo, sheetName, dataClass,
+                template, headGenerateClass);
+        return writerSheetBuilder.build();
+    }
+
+    // ========== 工具方法 ==========
+
+    // ========== 特殊写入路径 ==========
+
+    /**
+     * 动态表头写入（复用 DynamicHeaderProcessor）
+     */
+    @SuppressWarnings("unchecked")
+    private void writeDynamicHeaders(ExcelWriter writer, SheetConfig sheetConfig, ExportConfig config) {
+        List<?> data = sheetConfig.getData();
+        Class<?> dataClass = sheetConfig.getDataClass();
+
+        List<Map<String, Object>> expandedData = DynamicHeaderProcessor.expandData((List<Object>) data);
+        DynamicHeaderProcessor.DynamicHeaderMetadata metadata =
+                DynamicHeaderProcessor.analyzeClass(dataClass, data);
+        List<String> headers = DynamicHeaderProcessor.generateHeaders(metadata);
+        List<List<String>> head = headers.stream().map(Collections::singletonList).collect(Collectors.toList());
+
+        List<List<Object>> rows = new ArrayList<>();
+        for (Map<String, Object> rowMap : expandedData) {
+            List<Object> row = new ArrayList<>();
+            for (String header : headers) {
+                row.add(rowMap.get(header));
+            }
+            rows.add(row);
+        }
+
+        WriteSheet writeSheet = FastExcel.writerSheet(sheetConfig.getSheetNo() >= 0 ? sheetConfig.getSheetNo() : null,
+                sheetConfig.getSheetName()).head(head).build();
+        writer.write(rows, writeSheet);
+    }
+
+    /**
+     * FlattenList 写入（复用 ListEntityExpander）
+     */
+    @SuppressWarnings("unchecked")
+    private void writeFlattenList(ExcelWriter writer, SheetConfig sheetConfig, ExportConfig config) {
+        List<?> data = sheetConfig.getData();
+        Class<?> dataClass = sheetConfig.getDataClass();
+
+        List<Map<String, Object>> expandedData = ListEntityExpander.expandData((List<Object>) data);
+        ListEntityExpander.ListExpandMetadata metadata = ListEntityExpander.analyzeClass(dataClass);
+        List<ListEntityExpander.MergeRegion> mergeRegions =
+                ListEntityExpander.generateMergeRegions(expandedData, metadata);
+        List<String> headers = ListEntityExpander.generateHeaders(metadata);
+        List<List<String>> head = headers.stream().map(Collections::singletonList).collect(Collectors.toList());
+        List<List<Object>> rows = ListEntityExpander.convertToListData(expandedData, headers);
+
+        WriteSheet writeSheet = FastExcel.writerSheet(sheetConfig.getSheetNo() >= 0 ? sheetConfig.getSheetNo() : null,
+                sheetConfig.getSheetName())
+                .head(head)
+                .registerWriteHandler(new LongestMatchColumnWidthStyleStrategy())
+                .registerWriteHandler(new FlattenMergeCellHandler(mergeRegions))
+                .build();
+        writer.write(rows, writeSheet);
+    }
+
+    /**
+     * FlattenProperty 写入（复用 FlattenFieldProcessor）
+     */
+    private void writeFlattenProperty(ExcelWriter writer, SheetConfig sheetConfig, ExportConfig config) {
+        List<?> data = sheetConfig.getData();
+        Class<?> dataClass = sheetConfig.getDataClass();
+
+        List<FlattenFieldProcessor.FlattenFieldInfo> fieldInfos =
+                FlattenFieldProcessor.processFlattenFields(dataClass);
+        List<List<String>> head = fieldInfos.stream()
+                .map(info -> Collections.singletonList(info.getHeadName()))
+                .collect(Collectors.toList());
+
+        List<List<Object>> rows = new ArrayList<>();
+        for (Object item : data) {
+            List<Object> row = new ArrayList<>();
+            for (FlattenFieldProcessor.FlattenFieldInfo fieldInfo : fieldInfos) {
+                row.add(FlattenFieldProcessor.extractValue(item, fieldInfo));
+            }
+            rows.add(row);
+        }
+
+        WriteSheet writeSheet = FastExcel.writerSheet(sheetConfig.getSheetNo() >= 0 ? sheetConfig.getSheetNo() : null,
+                sheetConfig.getSheetName()).head(head).build();
+        writer.write(rows, writeSheet);
+    }
+
+    /**
+     * 关联 Sheet 写入（复用 MultiSheetRelationProcessor）
+     */
+    @SuppressWarnings("unchecked")
+    private void writeRelatedSheet(ExcelWriter writer, SheetConfig sheetConfig, ExportConfig config) {
+        List<Object> data = (List<Object>) sheetConfig.getData();
+        Class<Object> dataClass = (Class<Object>) sheetConfig.getDataClass();
+        String mainSheetName = sheetConfig.getSheetName();
+
+        List<MultiSheetRelationProcessor.HyperlinkInfo> hyperlinks =
+                MultiSheetRelationProcessor.exportWithRelations(writer, data, mainSheetName, dataClass);
+
+        if (!hyperlinks.isEmpty()) {
+            Workbook workbook = writer.writeContext().writeWorkbookHolder().getWorkbook();
+            MultiSheetRelationProcessor.applyHyperlinks(workbook, hyperlinks);
+        }
+    }
+
+    /**
+     * FlattenList 合并单元格处理器（内部类）
+     */
+    private static class FlattenMergeCellHandler implements cn.idev.excel.write.handler.SheetWriteHandler,
+                                                             cn.idev.excel.write.handler.WorkbookWriteHandler {
+        private final List<ListEntityExpander.MergeRegion> mergeRegions;
+        private org.apache.poi.ss.usermodel.Sheet sheet;
+
+        FlattenMergeCellHandler(List<ListEntityExpander.MergeRegion> mergeRegions) {
+            this.mergeRegions = mergeRegions;
+        }
+
+        public void afterSheetCreate(cn.idev.excel.write.metadata.holder.WriteSheetHolder sheetHolder,
+                                     cn.idev.excel.write.metadata.holder.WriteWorkbookHolder workbookHolder) {
+            this.sheet = sheetHolder.getSheet();
+        }
+
+        public void afterWorkbookDispose(cn.idev.excel.write.metadata.holder.WriteWorkbookHolder workbookHolder) {
+            if (sheet != null && mergeRegions != null && !mergeRegions.isEmpty()) {
+                for (ListEntityExpander.MergeRegion region : mergeRegions) {
+                    sheet.addMergedRegion(new CellRangeAddress(
+                            region.getFirstRow(), region.getLastRow(),
+                            region.getFirstColumn(), region.getLastColumn()));
+                }
+            }
+        }
+    }
+
+    private boolean isNotInterface(Class<? extends HeadGenerator> clazz) {
+        return !Modifier.isInterface(clazz.getModifiers());
+    }
+
+    private void fillCustomHeadInfo(Class<?> dataClass, Class<? extends HeadGenerator> headEnhancerClass,
+                                    ExcelWriterSheetBuilder writerSheetBuilder) {
+        HeadGenerator headGenerator;
+        if (applicationContext != null) {
+            headGenerator = applicationContext.getBean(headEnhancerClass);
+        } else {
+            headGenerator = BeanUtils.instantiateClass(headEnhancerClass);
+        }
+        HeadMeta head = headGenerator.head(dataClass);
+        writerSheetBuilder.head(head.getHead());
+        writerSheetBuilder.excludeColumnFieldNames(head.getIgnoreHeadFields());
+    }
+
+    private List<String> getFieldsWithoutExcelProperty(Class<?> dataClass) {
+        List<String> fields = new ArrayList<>();
+        for (Field field : dataClass.getDeclaredFields()) {
+            if (!field.isAnnotationPresent(ExcelProperty.class)) {
+                fields.add(field.getName());
+            }
+        }
+        return fields;
+    }
+
+    private boolean hasAnnotationOnFields(Class<?> dataClass, Class<? extends Annotation> annotationType) {
+        for (Field field : dataClass.getDeclaredFields()) {
+            if (field.isAnnotationPresent(annotationType)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // ========== 注解代理 ==========
+
+    @SuppressWarnings("unchecked")
+    private ExcelWatermark toExcelWatermarkAnnotation(WatermarkConfig cfg) {
+        Map<String, Object> values = new LinkedHashMap<>();
+        values.put("text", cfg.getText());
+        values.put("enabled", cfg.isEnabled());
+        values.put("fontName", cfg.getFontName());
+        values.put("fontSize", cfg.getFontSize());
+        values.put("color", cfg.getColor());
+        values.put("rotation", cfg.getRotation());
+        values.put("opacity", cfg.getOpacity());
+        values.put("horizontalSpacing", cfg.getHorizontalSpacing());
+        values.put("verticalSpacing", cfg.getVerticalSpacing());
+        values.put("startRow", cfg.getStartRow());
+        values.put("startColumn", cfg.getStartColumn());
+        return (ExcelWatermark) createAnnotationProxy(ExcelWatermark.class, values);
+    }
+
+    @SuppressWarnings("unchecked")
+    private ExcelChart toExcelChartAnnotation(ChartConfig cfg) {
+        Map<String, Object> values = new LinkedHashMap<>();
+        values.put("title", cfg.getTitle());
+        values.put("enabled", cfg.isEnabled());
+        values.put("type", cfg.getType());
+        values.put("xAxisField", cfg.getXAxisField());
+        values.put("yAxisFields", cfg.getYAxisFields());
+        values.put("startRow", cfg.getStartRow());
+        values.put("startColumn", cfg.getStartColumn());
+        values.put("endRow", cfg.getEndRow());
+        values.put("endColumn", cfg.getEndColumn());
+        values.put("xAxisTitle", cfg.getXAxisTitle());
+        values.put("yAxisTitle", cfg.getYAxisTitle());
+        values.put("showLegend", cfg.isShowLegend());
+        values.put("legendPosition", cfg.getLegendPosition());
+        return (ExcelChart) createAnnotationProxy(ExcelChart.class, values);
+    }
+
+    private Object createAnnotationProxy(Class<? extends Annotation> annotationType, Map<String, Object> values) {
+        return Proxy.newProxyInstance(
+                annotationType.getClassLoader(),
+                new Class[]{annotationType},
+                (proxy, method, args) -> {
+                    String name = method.getName();
+                    switch (name) {
+                        case "toString": return annotationType.getSimpleName();
+                        case "hashCode": return System.identityHashCode(proxy);
+                        case "equals": return proxy == args[0];
+                        case "annotationType": return annotationType;
+                        default:
+                            return values.containsKey(name) ? values.get(name) : method.getDefaultValue();
+                    }
+                }
+        );
+    }
+}
