@@ -31,21 +31,33 @@ public class DynamicHeaderDTO {
 | `FROM_CONFIG` | 使用预定义的表头列表 | 属性固定且已知 |
 | `MIXED` | 先使用配置的表头，再补充数据中的其他键 | 必选字段+可选动态字段 |
 
-## 使用方式
+## 如何使用动态表头
+
+在实体类的 Map 字段上配置了 `@DynamicHeaders` 后，框架在导出时会**自动检测并按规则处理**数据展开和表头生成。
+
+### 1. 注解模式
+
+在 Controller 方法上标注 `@ExportExcel`，返回数据列表即可：
 
 ```java
-// 1. 展开动态字段
-DynamicHeaderProcessor.DynamicHeaderMetadata metadata =
-    DynamicHeaderProcessor.analyzeClass(DynamicHeaderDTO.class, products);
-List<Map<String, Object>> expandedData = DynamicHeaderProcessor.expandData(products);
+@GetMapping("/export")
+@ExportExcel(
+    name = "产品列表",
+    sheets = @Sheet(sheetName = "产品")
+)
+public List<DynamicHeaderDTO> exportProducts() {
+    return productService.findAll();
+}
+```
 
-// 2. 生成表头
-List<String> headers = DynamicHeaderProcessor.generateHeaders(metadata);
+### 2. 编程式模式
 
-// 3. 导出
-EasyExcel.write(response.getOutputStream())
-    .head(head)
-    .sheet("产品列表")
-    .doWrite(expandedData);
+使用 `FastExcelPlus` 导出时，也会自动展开动态字段：
+
+```java
+FastExcelPlus.export(products)
+    .dataClass(DynamicHeaderDTO.class)
+    .sheetName("产品")
+    .writeTo(response.getOutputStream());
 ```
 

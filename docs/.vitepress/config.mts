@@ -74,6 +74,13 @@ export default defineConfig({
           { text: '批注', link: '/advanced/comment' },
         ],
       },
+      {
+        text: 'API参考',
+        collapsed: false,
+        items: [
+          { text: '编程式 API', link: '/api/index' },
+        ],
+      },
     ],
 
     outline: {

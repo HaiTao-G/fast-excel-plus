@@ -28,41 +28,21 @@ implementation 'io.gitee.haitao1997:fast-excel-plus:2.0.0'
 
 ## 配置项
 
-在 `application.yml` 或 `application.properties` 中添加配置：
+在 `application.yml` 或 `application.properties` 中添加配置。当前支持的配置项：
 
 ### application.yml
 
 ```yaml
-fast-excel:
-  # 是否启用自动配置
-  enabled: true
-  # 导出配置
-  export:
-    # 默认文件名编码
-    filename-encoding: UTF-8
-    # 是否自动关闭流
-    auto-close-stream: true
-  # 导入配置
-  import:
-    # 是否忽略空行
-    ignore-empty-row: true
-    # 是否忽略空数据
-    ignore-empty-data: true
+excel:
+  # 模板文件在 classpath 下的存放路径（默认值为 excel，对应类路径下的 excel 目录）
+  template-path: excel
 ```
 
 ### application.properties
 
 ```properties
-# 是否启用自动配置
-fast-excel.enabled=true
-# 默认文件名编码
-fast-excel.export.filename-encoding=UTF-8
-# 是否自动关闭流
-fast-excel.export.auto-close-stream=true
-# 是否忽略空行
-fast-excel.import.ignore-empty-row=true
-# 是否忽略空数据
-fast-excel.import.ignore-empty-data=true
+# 模板文件在 classpath 下的存放路径（默认值为 excel，对应类路径下的 excel 目录）
+excel.template-path=excel
 ```
 
 ## 多模块项目

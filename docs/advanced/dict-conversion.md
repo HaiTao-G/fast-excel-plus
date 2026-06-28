@@ -8,7 +8,7 @@
 @Data
 public class UserDTO {
     @ExcelProperty("状态")
-    @ExcelDict(dictCode = "user_status")
+    @ExcelDict(dictType = "user_status")
     private Integer status;  // 数据库存储 1, 2, 3
 }
 ```
@@ -17,21 +17,21 @@ public class UserDTO {
 
 ## 实现 DictService
 
-需要实现 `DictService` 接口来提供字典数据：
+需要实现 `DictService` 接口来提供字典数据并注册为 Spring Bean：
 
 ```java
 @Component
 public class DictServiceImpl implements DictService {
     @Override
-    public String getDictLabel(String dictCode, String dictValue) {
-        // 根据字典编码和值获取标签
-        return dictRepository.getLabel(dictCode, dictValue);
+    public String getLabel(String dictType, String dictValue) {
+        // 根据字典类型和值获取标签
+        return dictRepository.getLabel(dictType, dictValue);
     }
 
     @Override
-    public String getDictValue(String dictCode, String dictLabel) {
-        // 根据字典编码和标签获取值
-        return dictRepository.getValue(dictCode, dictLabel);
+    public String getValue(String dictType, String dictLabel) {
+        // 根据字典类型和标签获取值
+        return dictRepository.getValue(dictType, dictLabel);
     }
 }
 ```

@@ -25,11 +25,29 @@ public class EmployeeImportDTO {
 }
 ```
 
-## 导入代码
+## 如何进行嵌套对象导入
+
+配置了 `@NestedProperty` 后，框架在导入时会自动反序列化并组装嵌套的对象。
+
+### 1. 注解模式（推荐）
+
+只需在 Controller 方法上使用 `@ImportExcel`：
 
 ```java
-List<EmployeeImportDTO> data = EasyExcel.read(file.getInputStream(),
-    EmployeeImportDTO.class, null)
+@PostMapping("/import")
+public ResponseEntity<?> importEmployees(@ImportExcel List<EmployeeImportDTO> employees) {
+    employeeService.save(employees);
+    return ResponseEntity.ok("导入成功");
+}
+```
+
+### 2. 编程式模式
+
+在非 Web 环境下，可以使用 `FastExcel` 进行同步读取：
+
+```java
+List<EmployeeImportDTO> data = FastExcel.read(file.getInputStream(), EmployeeImportDTO.class, null)
+    .registerConverter(new NestedObjectConverter()) // 注册嵌套对象转换器
     .sheet()
     .doReadSync();
 ```

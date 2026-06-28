@@ -44,13 +44,31 @@ public class EmployeeDTO {
 }
 ```
 
-## 导出时应用验证规则
+## 如何使用验证规则
+
+在实体类字段上配置了 `@ExcelValidation` 后，无论使用注解模式还是编程式模式，框架都会**自动识别并应用**验证规则。
+
+### 1. 注解模式（推荐）
+
+只需在 Controller 方法上标注 `@ExportExcel` 即可，框架会自动完成 `ExcelValidationWriteHandler` 的注册与应用：
 
 ```java
-EasyExcel.write(response.getOutputStream(), EmployeeDTO.class)
-    .sheet("员工信息")
-    .registerWriteHandler(new ExcelValidationWriteHandler(EmployeeDTO.class))
-    .doWrite(data);
+@GetMapping("/export")
+@ExportExcel(name = "员工列表", sheets = @Sheet(sheetName = "员工信息"))
+public List<EmployeeDTO> exportEmployees() {
+    return employeeService.findAll();
+}
+```
+
+### 2. 编程式模式
+
+使用 `FastExcelPlus` 导出时，也会自动注册并应用实体类上的数据校验注解：
+
+```java
+FastExcelPlus.export(employees)
+    .dataClass(EmployeeDTO.class)
+    .sheetName("员工信息")
+    .writeTo(response.getOutputStream());
 ```
 
 ## 注解属性说明

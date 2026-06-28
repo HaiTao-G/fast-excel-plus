@@ -35,17 +35,34 @@ public class OrderDTO {
 }
 ```
 
-## 导出代码
+## 如何使用关联导出
+
+在包含关系的对象列表中（如 `OrderDTO` 中嵌套了 `List<OrderItemDTO>`），框架会**自动匹配**并处理关联导出。
+
+### 1. 注解模式
+
+在 Controller 方法上标注 `@ExportExcel`，返回主表数据即可：
 
 ```java
-ExcelWriter excelWriter = EasyExcel.write(response.getOutputStream()).build();
-try {
-    MultiSheetRelationProcessor.exportWithRelations(
-        excelWriter, orders, "订单", OrderDTO.class
-    );
-} finally {
-    excelWriter.finish();
+@GetMapping("/export")
+@ExportExcel(
+    name = "订单报表",
+    sheets = @Sheet(sheetName = "订单")  // ⭐ 关键：配置主表 Sheet 名称
+)
+public List<OrderDTO> exportOrders() {
+    return orderService.findAllOrdersWithItems();
 }
+```
+
+### 2. 编程式模式
+
+使用 `FastExcelPlus` 导出时，也会自动识别并展开关联 Sheet：
+
+```java
+FastExcelPlus.export(orders)
+    .dataClass(OrderDTO.class)
+    .sheetName("订单")
+    .writeTo(response.getOutputStream());
 ```
 
 ## 注解属性说明

@@ -21,13 +21,36 @@ public class CommentDTO {
 }
 ```
 
-## 使用方式
+## 如何使用批注
+
+要在导出时启用批注，需要注册 `ExcelCommentWriteHandler` 处理器。
+
+### 1. 注解模式
+
+在 Controller 方法上标注 `@ExportExcel`，并在 `writeHandler` 属性中注册 `ExcelCommentWriteHandler`：
 
 ```java
-EasyExcel.write(response.getOutputStream(), CommentDTO.class)
-    .registerWriteHandler(new ExcelCommentWriteHandler(CommentDTO.class))
-    .sheet("项目列表")
-    .doWrite(data);
+@GetMapping("/export")
+@ExportExcel(
+    name = "项目列表",
+    sheets = @Sheet(sheetName = "项目"),
+    writeHandler = {ExcelCommentWriteHandler.class}  // ⭐ 关键：注册批注写处理器
+)
+public List<CommentDTO> exportProjects() {
+    return projectService.findAll();
+}
+```
+
+### 2. 编程式模式
+
+使用 `FastExcelPlus` 导出时，通过 `writeHandler()` 方法注册 `ExcelCommentWriteHandler`：
+
+```java
+FastExcelPlus.export(projects)
+    .dataClass(CommentDTO.class)
+    .sheetName("项目列表")
+    .writeHandler(ExcelCommentWriteHandler.class)  // ⭐ 关键：注册批注写处理器
+    .writeTo(response.getOutputStream());
 ```
 
 ::: tip 说明

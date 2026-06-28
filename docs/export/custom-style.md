@@ -16,5 +16,5 @@ public List<UserDTO> exportStyled() {
 }
 ```
 
-通过实现 EasyExcel 的 `WriteHandler` 接口来自定义样式处理器，可以设置字体、背景色、边框等样式属性。
+通过实现 FastExcel 的 `WriteHandler` 接口来自定义样式处理器，可以设置字体、背景色、边框等样式属性。
 

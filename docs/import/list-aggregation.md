@@ -22,15 +22,34 @@ public class OrderImportDTO {
 }
 ```
 
-## 导入代码
+## 如何使用 List 聚合导入
+
+配置了 `@FlattenList` 和 `@FlattenProperty` 后，框架在导入时会**自动检测并按规则进行多行数据聚合**。
+
+### 1. 注解模式（推荐）
+
+只需在 Controller 方法参数上标注 `@ImportExcel`，框架会自动判断并应用 `FlattenListReadListener`，直接注入聚合后的对象列表：
+
+```java
+@PostMapping("/import")
+public ResponseEntity<?> importOrders(@ImportExcel List<OrderImportDTO> orders) {
+    // 框架已自动完成多行聚合，直接保存即可
+    orderService.save(orders);
+    return ResponseEntity.ok("导入成功");
+}
+```
+
+### 2. 编程式模式
+
+如果需要在非 Spring MVC 环境手动解析，可以使用 `FastExcel` 配合 `FlattenListReadListener` 进行读取：
 
 ```java
 // 创建聚合监听器
 FlattenListReadListener<OrderImportDTO> listener =
     new FlattenListReadListener<>(OrderImportDTO.class);
 
-// 读取 Excel
-EasyExcel.read(file.getInputStream(), listener)
+// 使用 FastExcel 读取 Excel 
+FastExcel.read(file.getInputStream(), listener)
     .sheet()
     .doRead();
 
