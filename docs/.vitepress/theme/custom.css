@@ -1,0 +1,258 @@
+/* ==========================================================================
+   fast-excel-plus Emerald Card Theme (Inspired by forest.kim)
+   ========================================================================== */
+
+:root {
+  /* Emerald Excel-Native Brand Palette */
+  --vp-c-brand-1: #059669;
+  --vp-c-brand-2: #047857;
+  --vp-c-brand-3: #10b981;
+  --vp-c-brand-soft: rgba(16, 185, 129, 0.12);
+
+  /* Surface & Card Canvas */
+  --fep-page-bg: #f5f7f9;
+  --fep-card-bg: #ffffff;
+  --fep-card-border: #e5ebe8;
+  --fep-card-shadow: 0 2px 12px rgba(15, 38, 28, 0.05);
+  --fep-card-shadow-hover: 0 10px 28px rgba(5, 150, 105, 0.12);
+
+  /* Hero Gradient */
+  --vp-home-hero-name-color: transparent;
+  --vp-home-hero-name-background: linear-gradient(125deg, #047857 10%, #10b981 55%, #0d9488 100%);
+  --vp-home-hero-image-background-image: radial-gradient(circle, rgba(16, 185, 129, 0.28) 0%, rgba(16, 185, 129, 0) 70%);
+  --vp-home-hero-image-filter: blur(44px);
+
+  /* Mint-tinted Inline Code (Forest signature style) */
+  --vp-code-color: #047857;
+  --vp-code-bg: rgba(16, 185, 129, 0.1);
+
+  /* Typography */
+  --vp-font-family-base: 'PingFang SC', 'Microsoft YaHei', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --vp-font-family-mono: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', Consolas, monospace;
+
+  /* Custom Callouts */
+  --vp-custom-block-tip-border: #10b981;
+  --vp-custom-block-tip-text: #065f46;
+  --vp-custom-block-tip-bg: rgba(16, 185, 129, 0.08);
+  --vp-custom-block-warning-border: #f59e0b;
+  --vp-custom-block-warning-text: #92400e;
+  --vp-custom-block-warning-bg: rgba(245, 158, 11, 0.1);
+}
+
+.dark {
+  --vp-c-brand-1: #34d399;
+  --vp-c-brand-2: #10b981;
+  --vp-c-brand-3: #059669;
+  --vp-c-brand-soft: rgba(52, 211, 153, 0.14);
+
+  --fep-page-bg: #111618;
+  --fep-card-bg: #181f22;
+  --fep-card-border: #263135;
+  --fep-card-shadow: 0 2px 14px rgba(0, 0, 0, 0.28);
+  --fep-card-shadow-hover: 0 12px 28px rgba(16, 185, 129, 0.16);
+
+  --vp-home-hero-name-background: linear-gradient(125deg, #34d399 10%, #10b981 55%, #2dd4bf 100%);
+  --vp-code-color: #6ee7b7;
+  --vp-code-bg: rgba(16, 185, 129, 0.14);
+
+  --vp-custom-block-tip-text: #a7f3d0;
+  --vp-custom-block-tip-bg: rgba(16, 185, 129, 0.12);
+  --vp-custom-block-warning-text: #fde68a;
+  --vp-custom-block-warning-bg: rgba(245, 158, 11, 0.12);
+}
+
+/* ==========================================================================
+   Card-Style Docs Canvas
+   ========================================================================== */
+
+.VPContent.has-sidebar {
+  background-color: var(--fep-page-bg);
+}
+
+.VPDoc .content-container {
+  background: var(--fep-card-bg);
+  border: 1px solid var(--fep-card-border);
+  border-radius: 14px;
+  padding: 28px 34px 36px;
+  box-shadow: var(--fep-card-shadow);
+}
+
+@media (max-width: 768px) {
+  .VPDoc .content-container {
+    padding: 20px 18px 28px;
+    border-radius: 10px;
+  }
+}
+
+/* Navbar Polish */
+.VPNavBar {
+  backdrop-filter: blur(12px);
+}
+
+.VPNavBarTitle .logo {
+  height: 28px;
+  margin-right: 10px;
+}
+
+.VPNavBarTitle .title {
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+/* Sidebar Scannability (3-level Forest-inspired hierarchy) */
+.VPSidebar {
+  background-color: var(--fep-card-bg) !important;
+  border-right: 1px solid var(--fep-card-border);
+}
+
+/* Level 0: Major Theme Sections (入门指南 / 声明式接口 / 编程式接口 / 复杂数据结构 / 高级特性) */
+.VPSidebarItem.level-0 > .item > .text {
+  font-weight: 800;
+  font-size: 14.5px;
+  letter-spacing: 0.02em;
+  color: var(--vp-c-text-1);
+}
+
+/* Level 1 Sub-group headers (导出接口 / 导入接口 / 导出 API / 导入 API 等) */
+.VPSidebarItem.level-1.collapsible > .item > .text {
+  font-weight: 700;
+  font-size: 13px;
+  color: var(--vp-c-brand-1);
+  opacity: 0.92;
+}
+
+.VPSidebarItem.level-1.collapsible {
+  margin-top: 6px;
+}
+
+.VPSidebarItem.level-1.collapsible > .items {
+  border-left: 1px dashed var(--fep-card-border);
+  margin-left: 8px;
+  padding-left: 8px;
+}
+
+/* Leaf navigation links (both level-1 and level-2) */
+.VPSidebarItem.level-1:not(.collapsible) > .item,
+.VPSidebarItem.level-2 > .item {
+  border-radius: 8px;
+  padding: 2px 10px;
+  margin: 1px 0;
+  transition: background-color 0.18s ease, color 0.18s ease;
+}
+
+.VPSidebarItem.level-1:not(.collapsible) > .item:hover,
+.VPSidebarItem.level-2 > .item:hover {
+  background-color: var(--vp-c-brand-soft);
+}
+
+.VPSidebarItem.level-1:not(.collapsible).is-active > .item,
+.VPSidebarItem.level-2.is-active > .item {
+  background-color: var(--vp-c-brand-soft);
+  box-shadow: inset 3px 0 0 var(--vp-c-brand-1);
+}
+
+.VPSidebarItem.level-1:not(.collapsible).is-active > .item > .link > .text,
+.VPSidebarItem.level-2.is-active > .item > .link > .text {
+  color: var(--vp-c-brand-1);
+  font-weight: 600;
+}
+
+/* Breadcrumb Navigation */
+.fep-breadcrumb {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--vp-c-text-3);
+  margin-bottom: 18px;
+  padding-bottom: 12px;
+  border-bottom: 1px dashed var(--fep-card-border);
+}
+
+.fep-breadcrumb-link {
+  color: var(--vp-c-text-2);
+  text-decoration: none;
+  transition: color 0.15s;
+}
+
+.fep-breadcrumb-link:hover {
+  color: var(--vp-c-brand-1);
+}
+
+.fep-breadcrumb-sep {
+  opacity: 0.5;
+}
+
+.fep-breadcrumb-group {
+  color: var(--vp-c-text-2);
+}
+
+.fep-breadcrumb-current {
+  color: var(--vp-c-brand-1);
+  font-weight: 600;
+}
+
+/* Inline Code Pill */
+.vp-doc :not(pre) > code {
+  border-radius: 5px;
+  padding: 2px 6px;
+  font-size: 0.875em;
+  font-weight: 500;
+  border: 1px solid rgba(16, 185, 129, 0.18);
+}
+
+/* Code Block Polish */
+.vp-doc div[class*='language-'] {
+  border-radius: 10px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
+}
+
+/* Table Polish */
+.vp-doc table {
+  border-radius: 8px;
+  overflow: hidden;
+  border-collapse: separate;
+  border-spacing: 0;
+  border: 1px solid var(--fep-card-border);
+}
+
+.vp-doc tr:nth-child(2n) {
+  background-color: var(--fep-page-bg);
+}
+
+/* Custom Block Left Accent */
+.vp-doc .custom-block {
+  border-left-width: 4px;
+  border-radius: 8px;
+}
+
+/* Home Hero Refinement */
+.VPHome {
+  background: var(--fep-page-bg);
+}
+
+.VPHomeHero {
+  padding-top: 64px !important;
+  padding-bottom: 40px !important;
+  background:
+    radial-gradient(ellipse 70% 55% at 50% -10%, rgba(16, 185, 129, 0.14), transparent 70%),
+    var(--fep-card-bg);
+  border-bottom: 1px solid var(--fep-card-border);
+}
+
+.VPHomeHero .image-src {
+  max-width: 210px !important;
+  max-height: 210px !important;
+  filter: drop-shadow(0 16px 32px rgba(5, 150, 105, 0.22));
+}
+
+.VPButton.brand {
+  box-shadow: 0 4px 14px rgba(5, 150, 105, 0.28);
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+
+.VPButton.brand:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 20px rgba(5, 150, 105, 0.36);
+}
