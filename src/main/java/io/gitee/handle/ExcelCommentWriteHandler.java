@@ -52,28 +52,34 @@ public class ExcelCommentWriteHandler implements WorkbookWriteHandler, cn.idev.e
 			return;
 		}
 
-		Field[] fields = dataClass.getDeclaredFields();
+		java.util.Set<String> seenFields = new java.util.HashSet<>();
 		int columnIndex = 0;
 
-		for (Field field : fields) {
-			ExcelProperty excelProperty = field.getAnnotation(ExcelProperty.class);
-			ExcelComment excelComment = field.getAnnotation(ExcelComment.class);
+		for (Class<?> current = dataClass; current != null && current != Object.class; current = current.getSuperclass()) {
+			for (Field field : current.getDeclaredFields()) {
+				if (java.lang.reflect.Modifier.isStatic(field.getModifiers()) || field.isSynthetic()
+						|| !seenFields.add(field.getName())) {
+					continue;
+				}
+				ExcelProperty excelProperty = field.getAnnotation(ExcelProperty.class);
+				ExcelComment excelComment = field.getAnnotation(ExcelComment.class);
 
-			if (excelProperty != null && excelComment != null) {
-				int index = excelProperty.index() >= 0 ? excelProperty.index() : columnIndex;
+				if (excelProperty != null && excelComment != null) {
+					int index = excelProperty.index() >= 0 ? excelProperty.index() : columnIndex;
 
-				CommentInfo info = new CommentInfo();
-				info.field = field;
-				info.annotation = excelComment;
-				info.columnIndex = index;
+					CommentInfo info = new CommentInfo();
+					info.field = field;
+					info.annotation = excelComment;
+					info.columnIndex = index;
 
-				commentMap.put(index, info);
-				log.debug("Registered comment for column {}: {}", index, field.getName());
+					commentMap.put(index, info);
+					log.debug("Registered comment for column {}: {}", index, field.getName());
 
-				columnIndex++;
-			}
-			else if (excelProperty != null) {
-				columnIndex++;
+					columnIndex++;
+				}
+				else if (excelProperty != null) {
+					columnIndex++;
+				}
 			}
 		}
 

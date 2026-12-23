@@ -41,9 +41,12 @@ public class ExcelSheetStyleWriteHandler implements SheetWriteHandler {
 	 */
 	private void initStyleAnnotation() {
 		if (dataClass != null) {
-			styleAnnotation = dataClass.getAnnotation(ExcelSheetStyle.class);
-			if (styleAnnotation != null) {
-				log.debug("Found @ExcelSheetStyle annotation on class: {}", dataClass.getName());
+			for (Class<?> current = dataClass; current != null && current != Object.class; current = current.getSuperclass()) {
+				styleAnnotation = current.getAnnotation(ExcelSheetStyle.class);
+				if (styleAnnotation != null) {
+					log.debug("Found @ExcelSheetStyle annotation on class: {}", current.getName());
+					break;
+				}
 			}
 		}
 	}

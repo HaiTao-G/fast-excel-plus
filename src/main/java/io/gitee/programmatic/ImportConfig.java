@@ -26,6 +26,7 @@ public class ImportConfig<T> {
     private Integer sheetNo;
     private String sheetName;
     private Integer headRowNumber;
+    private String password;
     private boolean ignoreEmptyRow = true;
     private ImportExcel.ImageReadMode imageReadMode = ImportExcel.ImageReadMode.AUTO;
     private ListAnalysisEventListener<T> readListener;

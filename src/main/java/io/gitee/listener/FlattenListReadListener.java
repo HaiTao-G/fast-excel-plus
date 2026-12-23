@@ -118,6 +118,7 @@ public class FlattenListReadListener<T> extends AnalysisEventListener<Map<Intege
 		// 保存最后一个对象
 		if (currentObject != null) {
 			result.add(currentObject);
+			currentObject = null;
 		}
 		log.info("Import completed, total {} records", result.size());
 	}

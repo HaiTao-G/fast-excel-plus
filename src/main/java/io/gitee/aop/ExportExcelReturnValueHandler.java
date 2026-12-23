@@ -1,6 +1,5 @@
 package io.gitee.aop;
 
-import io.gitee.annotation.ExcelChart;
 import io.gitee.annotation.ExportExcel;
 import io.gitee.annotation.ExportProgress;
 import io.gitee.handle.SheetWriteHandler;
@@ -15,8 +14,6 @@ import org.springframework.web.method.support.HandlerMethodReturnValueHandler;
 import org.springframework.web.method.support.ModelAndViewContainer;
 
 import javax.servlet.http.HttpServletResponse;
-import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -72,34 +69,6 @@ public class ExportExcelReturnValueHandler implements HandlerMethodReturnValueHa
         RequestAttributes requestAttributes = RequestContextHolder.getRequestAttributes();
         if (exportProgress != null && exportProgress.enabled() && requestAttributes != null) {
             requestAttributes.setAttribute(EXPORT_PROGRESS_KEY, exportProgress, RequestAttributes.SCOPE_REQUEST);
-        }
-
-        // 保存图表配置到请求属性中（支持单图表和多图表）
-        if (requestAttributes != null) {
-            List<ExcelChart> chartList = new ArrayList<>();
-
-            // 处理单个图表
-            if (responseExcel.chart() != null && responseExcel.chart().enabled()) {
-                chartList.add(responseExcel.chart());
-                log.info("Single chart config saved: title={}, type={}, xAxis={}, yAxis={}",
-                        responseExcel.chart().title(), responseExcel.chart().type(),
-                        responseExcel.chart().xAxisField(), Arrays.toString(responseExcel.chart().yAxisFields()));
-            }
-
-            // 处理多图表
-            if (responseExcel.charts() != null && responseExcel.charts().length > 0) {
-                for (ExcelChart chart : responseExcel.charts()) {
-                    if (chart != null && chart.enabled()) {
-                        chartList.add(chart);
-                        log.info("Multiple chart config saved: title={}, type={}", chart.title(), chart.type());
-                    }
-                }
-            }
-
-            if (!chartList.isEmpty()) {
-                requestAttributes.setAttribute("EXPORT_CHARTS_CONFIG", chartList, RequestAttributes.SCOPE_REQUEST);
-                log.info("Total {} chart(s) saved to request attributes", chartList.size());
-            }
         }
 
         sheetWriteHandlerList.stream().filter(handler -> handler.support(o)).findFirst()

@@ -144,9 +144,13 @@ public class ExcelExportEngine implements ApplicationContextAware {
         boolean hasWatermark = watermark != null && watermark.isEnabled() && StringUtils.hasText(watermark.getText());
         boolean hasChart = config.getCharts().stream()
                 .anyMatch(c -> c != null && c.isEnabled() && StringUtils.hasText(c.getTitle()));
-        if (hasChart || hasWatermark) {
+        boolean hasComment = config.getSheets().stream()
+                .map(SheetConfig::getDataClass)
+                .filter(Objects::nonNull)
+                .anyMatch(clazz -> hasAnnotationOnFields(clazz, ExcelComment.class));
+        if (hasChart || hasWatermark || hasComment) {
             needInMemory = true;
-            log.info("Chart or watermark feature enabled, forcing inMemory mode for XSSFSheet support");
+            log.info("Chart, watermark, or comment feature enabled, forcing inMemory mode for XSSFSheet support");
         }
 
         ExcelWriterBuilder builder = FastExcel.write(os)
@@ -181,6 +185,30 @@ public class ExcelExportEngine implements ApplicationContextAware {
 
         if (hasWatermark) {
             builder.registerWriteHandler(new ExcelWatermarkWriteHandler(toExcelWatermarkAnnotation(watermark)));
+        }
+
+        // 注册 Workbook 级别的批注、条件格式与图表处理器，确保 afterWorkbookDispose 正常触发
+        for (SheetConfig sheetConfig : config.getSheets()) {
+            Class<?> dataClass = sheetConfig.getDataClass();
+            if (dataClass == null) {
+                continue;
+            }
+            if (hasAnnotationOnFields(dataClass, ExcelComment.class)) {
+                builder.registerWriteHandler(new ExcelCommentWriteHandler(dataClass));
+            }
+            if (hasAnnotationOnFields(dataClass, ConditionalFormat.class)
+                    || hasAnnotationOnFields(dataClass, ConditionalFormats.class)) {
+                builder.registerWriteHandler(new ConditionalFormatWriteHandler(dataClass));
+            }
+            int totalRows = sheetConfig.getData() != null ? sheetConfig.getData().size() : 0;
+            if (totalRows > 0 && !config.getCharts().isEmpty()) {
+                for (ChartConfig chartConfig : config.getCharts()) {
+                    if (chartConfig != null && chartConfig.isEnabled() && StringUtils.hasText(chartConfig.getTitle())) {
+                        builder.registerWriteHandler(
+                                new ExcelChartWriteHandler(toExcelChartAnnotation(chartConfig), dataClass, 1, totalRows));
+                    }
+                }
+            }
         }
 
         for (Converter<?> converter : customConverters) {
@@ -252,12 +280,16 @@ public class ExcelExportEngine implements ApplicationContextAware {
             fillCustomHeadInfo(dataClass, headGenerateClass, writerSheetBuilder);
         } else if (dataClass != null) {
             writerSheetBuilder.head(dataClass);
+            Set<String> excludedFields = new LinkedHashSet<>();
             boolean shouldOnlyExcelProperty = sheetConfig.isOnlyExcelProperty() || config.isOnlyExcelProperty();
             if (shouldOnlyExcelProperty) {
-                writerSheetBuilder.excludeColumnFieldNames(getFieldsWithoutExcelProperty(dataClass));
+                excludedFields.addAll(getFieldsWithoutExcelProperty(dataClass));
             }
             if (!sheetConfig.getExcludes().isEmpty()) {
-                writerSheetBuilder.excludeColumnFieldNames(sheetConfig.getExcludes());
+                excludedFields.addAll(sheetConfig.getExcludes());
+            }
+            if (!excludedFields.isEmpty()) {
+                writerSheetBuilder.excludeColumnFieldNames(excludedFields);
             }
             if (!sheetConfig.getIncludes().isEmpty()) {
                 writerSheetBuilder.includeColumnFieldNames(sheetConfig.getIncludes());
@@ -291,31 +323,37 @@ public class ExcelExportEngine implements ApplicationContextAware {
             writerSheetBuilder.registerWriteHandler(new ExcelLineWriteHandler(dataClass));
         }
 
-        // Progress
         int totalRows = sheetConfig.getData() != null ? sheetConfig.getData().size() : 0;
+        writerSheetBuilder = applyCommonSheetEnhancements(writerSheetBuilder, sheetConfig, config,
+                totalRows, headGenerateClass);
+        return writerSheetBuilder.build();
+    }
+
+    /**
+     * 为普通及特殊写入路径统一附加进度回调、Sheet 样式与 SheetBuilder 增强器
+     */
+    private ExcelWriterSheetBuilder applyCommonSheetEnhancements(ExcelWriterSheetBuilder writerSheetBuilder,
+                                                                 SheetConfig sheetConfig,
+                                                                 ExportConfig config,
+                                                                 int totalRows,
+                                                                 Class<? extends HeadGenerator> headGenerateClass) {
+        Integer sheetNo = sheetConfig.getSheetNo() >= 0 ? sheetConfig.getSheetNo() : null;
+        String sheetName = sheetConfig.getSheetName();
+        Class<?> dataClass = sheetConfig.getDataClass();
+
+        // Progress
         if (config.getProgressListener() != null && totalRows > 0) {
             writerSheetBuilder.registerWriteHandler(
                     new ProgressWriteHandler(config.getProgressListener(), totalRows, config.getProgressInterval(), sheetName));
         }
 
-        // Charts
-        if (dataClass != null && !config.getCharts().isEmpty()) {
-            for (ChartConfig chartConfig : config.getCharts()) {
-                if (totalRows > 0 && chartConfig != null && chartConfig.isEnabled() && StringUtils.hasText(chartConfig.getTitle())) {
-                    writerSheetBuilder.registerWriteHandler(
-                            new ExcelChartWriteHandler(toExcelChartAnnotation(chartConfig), dataClass, 1, totalRows));
-                }
-            }
-        }
-
-        // ExcelSheetStyle
-        if (dataClass != null && dataClass.isAnnotationPresent(ExcelSheetStyle.class)) {
+        // ExcelSheetStyle（支持继承自父类）
+        if (dataClass != null && findClassAnnotation(dataClass, ExcelSheetStyle.class) != null) {
             writerSheetBuilder.registerWriteHandler(new ExcelSheetStyleWriteHandler(dataClass));
         }
 
-        writerSheetBuilder = enhancer.enhanceSheet(writerSheetBuilder, sheetNo, sheetName, dataClass,
-                template, headGenerateClass);
-        return writerSheetBuilder.build();
+        return enhancer.enhanceSheet(writerSheetBuilder, sheetNo, sheetName, dataClass,
+                config.getTemplate(), headGenerateClass);
     }
 
     // ========== 工具方法 ==========
@@ -345,9 +383,11 @@ public class ExcelExportEngine implements ApplicationContextAware {
             rows.add(row);
         }
 
-        WriteSheet writeSheet = FastExcel.writerSheet(sheetConfig.getSheetNo() >= 0 ? sheetConfig.getSheetNo() : null,
-                sheetConfig.getSheetName()).head(head).build();
-        writer.write(rows, writeSheet);
+        ExcelWriterSheetBuilder sheetBuilder = FastExcel.writerSheet(
+                sheetConfig.getSheetNo() >= 0 ? sheetConfig.getSheetNo() : null,
+                sheetConfig.getSheetName()).head(head);
+        sheetBuilder = applyCommonSheetEnhancements(sheetBuilder, sheetConfig, config, rows.size(), null);
+        writer.write(rows, sheetBuilder.build());
     }
 
     /**
@@ -366,13 +406,14 @@ public class ExcelExportEngine implements ApplicationContextAware {
         List<List<String>> head = headers.stream().map(Collections::singletonList).collect(Collectors.toList());
         List<List<Object>> rows = ListEntityExpander.convertToListData(expandedData, headers);
 
-        WriteSheet writeSheet = FastExcel.writerSheet(sheetConfig.getSheetNo() >= 0 ? sheetConfig.getSheetNo() : null,
+        ExcelWriterSheetBuilder sheetBuilder = FastExcel.writerSheet(
+                sheetConfig.getSheetNo() >= 0 ? sheetConfig.getSheetNo() : null,
                 sheetConfig.getSheetName())
                 .head(head)
                 .registerWriteHandler(new LongestMatchColumnWidthStyleStrategy())
-                .registerWriteHandler(new FlattenMergeCellHandler(mergeRegions))
-                .build();
-        writer.write(rows, writeSheet);
+                .registerWriteHandler(new FlattenMergeCellHandler(mergeRegions));
+        sheetBuilder = applyCommonSheetEnhancements(sheetBuilder, sheetConfig, config, rows.size(), null);
+        writer.write(rows, sheetBuilder.build());
     }
 
     /**
@@ -397,9 +438,11 @@ public class ExcelExportEngine implements ApplicationContextAware {
             rows.add(row);
         }
 
-        WriteSheet writeSheet = FastExcel.writerSheet(sheetConfig.getSheetNo() >= 0 ? sheetConfig.getSheetNo() : null,
-                sheetConfig.getSheetName()).head(head).build();
-        writer.write(rows, writeSheet);
+        ExcelWriterSheetBuilder sheetBuilder = FastExcel.writerSheet(
+                sheetConfig.getSheetNo() >= 0 ? sheetConfig.getSheetNo() : null,
+                sheetConfig.getSheetName()).head(head);
+        sheetBuilder = applyCommonSheetEnhancements(sheetBuilder, sheetConfig, config, rows.size(), null);
+        writer.write(rows, sheetBuilder.build());
     }
 
     /**
@@ -469,7 +512,7 @@ public class ExcelExportEngine implements ApplicationContextAware {
 
     private List<String> getFieldsWithoutExcelProperty(Class<?> dataClass) {
         List<String> fields = new ArrayList<>();
-        for (Field field : dataClass.getDeclaredFields()) {
+        for (Field field : getAllFields(dataClass)) {
             if (!field.isAnnotationPresent(ExcelProperty.class)) {
                 fields.add(field.getName());
             }
@@ -478,7 +521,7 @@ public class ExcelExportEngine implements ApplicationContextAware {
     }
 
     private boolean hasAnnotationOnFields(Class<?> dataClass, Class<? extends Annotation> annotationType) {
-        for (Field field : dataClass.getDeclaredFields()) {
+        for (Field field : getAllFields(dataClass)) {
             if (field.isAnnotationPresent(annotationType)) {
                 return true;
             }
@@ -487,7 +530,7 @@ public class ExcelExportEngine implements ApplicationContextAware {
     }
 
     private boolean hasEnabledDynamicHeaders(Class<?> dataClass) {
-        for (Field field : dataClass.getDeclaredFields()) {
+        for (Field field : getAllFields(dataClass)) {
             DynamicHeaders annotation = field.getAnnotation(DynamicHeaders.class);
             if (annotation != null && annotation.enabled()) {
                 return true;
@@ -497,13 +540,42 @@ public class ExcelExportEngine implements ApplicationContextAware {
     }
 
     private boolean hasEnabledRelatedSheet(Class<?> dataClass) {
-        for (Field field : dataClass.getDeclaredFields()) {
+        for (Field field : getAllFields(dataClass)) {
             RelatedSheet annotation = field.getAnnotation(RelatedSheet.class);
             if (annotation != null && annotation.enabled()) {
                 return true;
             }
         }
         return false;
+    }
+
+    /**
+     * 递归获取类及其所有父类的非静态字段（父类字段在前，保持与 FastExcel 列顺序一致，子类同名字段覆盖父类）
+     */
+    private List<Field> getAllFields(Class<?> clazz) {
+        Deque<Class<?>> hierarchy = new ArrayDeque<>();
+        for (Class<?> current = clazz; current != null && current != Object.class; current = current.getSuperclass()) {
+            hierarchy.push(current);
+        }
+        Map<String, Field> fieldMap = new LinkedHashMap<>();
+        while (!hierarchy.isEmpty()) {
+            for (Field field : hierarchy.pop().getDeclaredFields()) {
+                if (!Modifier.isStatic(field.getModifiers()) && !field.isSynthetic()) {
+                    fieldMap.put(field.getName(), field);
+                }
+            }
+        }
+        return new ArrayList<>(fieldMap.values());
+    }
+
+    private <A extends Annotation> A findClassAnnotation(Class<?> clazz, Class<A> annotationType) {
+        for (Class<?> current = clazz; current != null && current != Object.class; current = current.getSuperclass()) {
+            A annotation = current.getAnnotation(annotationType);
+            if (annotation != null) {
+                return annotation;
+            }
+        }
+        return null;
     }
 
     // ========== 注解代理 ==========

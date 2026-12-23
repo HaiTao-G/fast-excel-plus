@@ -56,38 +56,44 @@ public class ConditionalFormatWriteHandler implements WorkbookWriteHandler, cn.i
 			return;
 		}
 
-		Field[] fields = dataClass.getDeclaredFields();
+		java.util.Set<String> seenFields = new java.util.HashSet<>();
 		int columnIndex = 0;
 
-		for (Field field : fields) {
-			ExcelProperty excelProperty = field.getAnnotation(ExcelProperty.class);
-
-			if (excelProperty != null) {
-				int index = excelProperty.index() >= 0 ? excelProperty.index() : columnIndex;
-
-				List<ConditionalFormat> formats = new ArrayList<>();
-
-				// Check for single annotation
-				ConditionalFormat singleFormat = field.getAnnotation(ConditionalFormat.class);
-				if (singleFormat != null) {
-					formats.add(singleFormat);
+		for (Class<?> current = dataClass; current != null && current != Object.class; current = current.getSuperclass()) {
+			for (Field field : current.getDeclaredFields()) {
+				if (java.lang.reflect.Modifier.isStatic(field.getModifiers()) || field.isSynthetic()
+						|| !seenFields.add(field.getName())) {
+					continue;
 				}
+				ExcelProperty excelProperty = field.getAnnotation(ExcelProperty.class);
 
-				// Check for multiple annotations
-				ConditionalFormats multipleFormats = field.getAnnotation(ConditionalFormats.class);
-				if (multipleFormats != null) {
-					for (ConditionalFormat format : multipleFormats.value()) {
-						formats.add(format);
+				if (excelProperty != null) {
+					int index = excelProperty.index() >= 0 ? excelProperty.index() : columnIndex;
+
+					List<ConditionalFormat> formats = new ArrayList<>();
+
+					// Check for single annotation
+					ConditionalFormat singleFormat = field.getAnnotation(ConditionalFormat.class);
+					if (singleFormat != null) {
+						formats.add(singleFormat);
 					}
-				}
 
-				if (!formats.isEmpty()) {
-					formatMap.put(index, formats);
-					log.debug("Registered {} conditional format(s) for column {}: {}", formats.size(), index,
-							field.getName());
-				}
+					// Check for multiple annotations
+					ConditionalFormats multipleFormats = field.getAnnotation(ConditionalFormats.class);
+					if (multipleFormats != null) {
+						for (ConditionalFormat format : multipleFormats.value()) {
+							formats.add(format);
+						}
+					}
 
-				columnIndex++;
+					if (!formats.isEmpty()) {
+						formatMap.put(index, formats);
+						log.debug("Registered {} conditional format(s) for column {}: {}", formats.size(), index,
+								field.getName());
+					}
+
+					columnIndex++;
+				}
 			}
 		}
 

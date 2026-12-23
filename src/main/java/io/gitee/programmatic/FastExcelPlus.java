@@ -11,35 +11,40 @@ import io.gitee.listener.ImportProgressListener;
 
 import java.io.*;
 import java.util.*;
+import java.util.function.Consumer;
 
 /**
- * 编程式 Excel 导出入口
+ * 编程式 Excel 导出与导入入口
  * <p>
  * 使用示例：
  * <pre>
- * // 单 Sheet
+ * // 单 Sheet 导出
  * FastExcelPlus.export(userList)
  *     .fileName("用户列表")
  *     .sheetName("用户")
  *     .dataClass(User.class)
  *     .writeTo(outputStream);
  *
- * // 多 Sheet
+ * // 多 Sheet 导出（支持紧跟 .sheetAutoMerge() 等方法配置当前 Sheet，或传入 customizer）
  * FastExcelPlus.export()
  *     .fileName("报表")
- *     .sheet("用户", User.class, userList)
- *     .sheet("订单", Order.class, orderList)
+ *     .sheet("用户", User.class, userList).sheetAutoMerge(true)
+ *     .sheet("订单", Order.class, orderList, s -> s.getIncludes().add("orderNo"))
  *     .writeTo(outputStream);
  *
- * // 写到文件
- * FastExcelPlus.export(dataList)
- *     .sheetName("Sheet1")
- *     .writeToFile("/tmp/report.xlsx");
+ * // 单 Sheet 导入 / 分批流式导入
+ * ImportResult&lt;User&gt; result = FastExcelPlus.read(inputStream, User.class)
+ *     .password("123456")
+ *     .doReadWithResult();
  *
- * // 返回 InputStream
- * InputStream is = FastExcelPlus.export(dataList)
- *     .sheetName("Sheet1")
- *     .asInputStream();
+ * FastExcelPlus.read(inputStream, User.class)
+ *     .doReadBatch(500, batch -> userService.saveBatch(batch));
+ *
+ * // 多 Sheet 导入
+ * FastExcelPlus.readSheets(inputStream)
+ *     .sheet(0, User.class, r -> saveUsers(r.getData()))
+ *     .sheet("订单", Order.class, r -> saveOrders(r.getData()))
+ *     .doRead();
  * </pre>
  * </p>
  *
@@ -105,7 +110,7 @@ public final class FastExcelPlus {
         return new FastExcelPlusBuilder(data).fill(true);
     }
 
-    // ========== 导入入口 ==========
+    // ========== 单 Sheet 导入入口 ==========
 
     /**
      * 从 InputStream 编程式导入 Excel
@@ -135,7 +140,37 @@ public final class FastExcelPlus {
         return new FastExcelImportBuilder<>(bytes, dataClass);
     }
 
-    // ========== Builder ==========
+    // ========== 多 Sheet 导入入口 ==========
+
+    /**
+     * 从 InputStream 多 Sheet 导入 Excel
+     */
+    public static FastExcelMultiImportBuilder readSheets(InputStream inputStream) {
+        return new FastExcelMultiImportBuilder(inputStream);
+    }
+
+    /**
+     * 从本地 File 多 Sheet 导入 Excel
+     */
+    public static FastExcelMultiImportBuilder readSheets(File file) {
+        return new FastExcelMultiImportBuilder(file);
+    }
+
+    /**
+     * 从本地文件路径多 Sheet 导入 Excel
+     */
+    public static FastExcelMultiImportBuilder readSheets(String filePath) {
+        return new FastExcelMultiImportBuilder(new File(filePath));
+    }
+
+    /**
+     * 从字节数组多 Sheet 导入 Excel
+     */
+    public static FastExcelMultiImportBuilder readSheets(byte[] bytes) {
+        return new FastExcelMultiImportBuilder(bytes);
+    }
+
+    // ========== 导出 Builder ==========
 
     public static class FastExcelPlusBuilder {
 
@@ -144,8 +179,10 @@ public final class FastExcelPlus {
         private ExcelExportEngine engine;
 
         FastExcelPlusBuilder(List<?> data) {
-            this.currentSheet = new SheetConfig();
-            this.currentSheet.setData(data != null ? data : Collections.emptyList());
+            SheetConfig sheet = new SheetConfig();
+            sheet.setData(data != null ? data : Collections.emptyList());
+            config.getSheets().add(sheet);
+            this.currentSheet = sheet;
         }
 
         FastExcelPlusBuilder() {
@@ -266,7 +303,7 @@ public final class FastExcelPlus {
             return this;
         }
 
-        // === 单 Sheet 快捷配置 ===
+        // === 当前 Sheet 快捷配置（作用于 export(data) 或最近一次 .sheet(...) 添加的 Sheet） ===
 
         public FastExcelPlusBuilder sheetName(String sheetName) {
             ensureCurrentSheet().setSheetName(sheetName);
@@ -321,16 +358,27 @@ public final class FastExcelPlus {
         // === 多 Sheet ===
 
         public FastExcelPlusBuilder sheet(String sheetName, Class<?> dataClass, List<?> data) {
+            return sheet(sheetName, dataClass, data, null);
+        }
+
+        public FastExcelPlusBuilder sheet(String sheetName, Class<?> dataClass, List<?> data,
+                                          Consumer<SheetConfig> customizer) {
             SheetConfig sheet = new SheetConfig();
             sheet.setSheetName(sheetName);
             sheet.setDataClass(dataClass);
             sheet.setData(data != null ? data : Collections.emptyList());
+            if (customizer != null) {
+                customizer.accept(sheet);
+            }
             config.getSheets().add(sheet);
+            this.currentSheet = sheet;
             return this;
         }
 
         public FastExcelPlusBuilder sheet(SheetConfig sheetConfig) {
+            Objects.requireNonNull(sheetConfig, "SheetConfig must not be null");
             config.getSheets().add(sheetConfig);
+            this.currentSheet = sheetConfig;
             return this;
         }
 
@@ -360,16 +408,12 @@ public final class FastExcelPlus {
         private SheetConfig ensureCurrentSheet() {
             if (currentSheet == null) {
                 currentSheet = new SheetConfig();
+                config.getSheets().add(currentSheet);
             }
             return currentSheet;
         }
 
         ExportConfig buildExportConfig() {
-            if (currentSheet != null) {
-                autoDetectDataClass(currentSheet);
-                config.getSheets().add(0, currentSheet);
-                currentSheet = null;
-            }
             for (SheetConfig sheet : config.getSheets()) {
                 autoDetectDataClass(sheet);
             }
@@ -393,7 +437,7 @@ public final class FastExcelPlus {
         }
     }
 
-    // ========== 导入 Builder ==========
+    // ========== 单 Sheet 导入 Builder ==========
 
     public static class FastExcelImportBuilder<T> {
 
@@ -436,6 +480,11 @@ public final class FastExcelPlus {
 
         public FastExcelImportBuilder<T> headRowNumber(int headRowNumber) {
             config.setHeadRowNumber(headRowNumber);
+            return this;
+        }
+
+        public FastExcelImportBuilder<T> password(String password) {
+            config.setPassword(password);
             return this;
         }
 
@@ -508,6 +557,114 @@ public final class FastExcelPlus {
                 return targetEngine.importFromFile(file, config);
             } catch (IOException e) {
                 throw new io.gitee.kit.ExcelException("Failed to import Excel from file [" + file + "]: " + e.getMessage());
+            }
+        }
+
+        /**
+         * 分批流式导入，每读取 {@code batchSize} 条回调一次 {@code batchConsumer}，适合大文件场景
+         *
+         * @return 总计消费的数据行数
+         */
+        public long doReadBatch(int batchSize, Consumer<List<T>> batchConsumer) {
+            ExcelImportEngine targetEngine = this.engine != null ? this.engine : getDefaultImportEngine();
+            if (inputStream != null) {
+                return targetEngine.importBatch(inputStream, config, batchSize, batchConsumer);
+            }
+            if (bytes != null) {
+                return targetEngine.importBatchFromBytes(bytes, config, batchSize, batchConsumer);
+            }
+            try {
+                return targetEngine.importBatchFromFile(file, config, batchSize, batchConsumer);
+            } catch (IOException e) {
+                throw new io.gitee.kit.ExcelException("Failed to batch import Excel from file [" + file + "]: " + e.getMessage());
+            }
+        }
+    }
+
+    // ========== 多 Sheet 导入 Builder ==========
+
+    public static class FastExcelMultiImportBuilder {
+
+        private final InputStream inputStream;
+        private final File file;
+        private final byte[] bytes;
+        private final List<ExcelImportEngine.SheetReadTask<?>> tasks = new ArrayList<>();
+        private String password;
+        private boolean ignoreEmptyRow = true;
+        private ExcelImportEngine engine;
+
+        FastExcelMultiImportBuilder(InputStream inputStream) {
+            this.inputStream = Objects.requireNonNull(inputStream, "InputStream must not be null");
+            this.file = null;
+            this.bytes = null;
+        }
+
+        FastExcelMultiImportBuilder(File file) {
+            this.inputStream = null;
+            this.file = Objects.requireNonNull(file, "File must not be null");
+            this.bytes = null;
+        }
+
+        FastExcelMultiImportBuilder(byte[] bytes) {
+            this.inputStream = null;
+            this.file = null;
+            this.bytes = Objects.requireNonNull(bytes, "bytes must not be null");
+        }
+
+        public FastExcelMultiImportBuilder password(String password) {
+            this.password = password;
+            return this;
+        }
+
+        public FastExcelMultiImportBuilder ignoreEmptyRow(boolean ignoreEmptyRow) {
+            this.ignoreEmptyRow = ignoreEmptyRow;
+            return this;
+        }
+
+        public <T> FastExcelMultiImportBuilder sheet(int sheetNo, Class<T> dataClass,
+                                                     Consumer<ImportResult<T>> consumer) {
+            ImportConfig<T> cfg = new ImportConfig<T>()
+                    .setSheetNo(sheetNo)
+                    .setDataClass(dataClass);
+            return sheet(cfg, consumer);
+        }
+
+        public <T> FastExcelMultiImportBuilder sheet(String sheetName, Class<T> dataClass,
+                                                     Consumer<ImportResult<T>> consumer) {
+            ImportConfig<T> cfg = new ImportConfig<T>()
+                    .setSheetName(sheetName)
+                    .setDataClass(dataClass);
+            return sheet(cfg, consumer);
+        }
+
+        public <T> FastExcelMultiImportBuilder sheet(ImportConfig<T> sheetConfig,
+                                                     Consumer<ImportResult<T>> consumer) {
+            tasks.add(new ExcelImportEngine.SheetReadTask<>(sheetConfig, consumer));
+            return this;
+        }
+
+        public FastExcelMultiImportBuilder engine(ExcelImportEngine engine) {
+            this.engine = engine;
+            return this;
+        }
+
+        /**
+         * 执行多 Sheet 导入，按添加顺序逐个回调每个 Sheet 的解析结果
+         */
+        public void doRead() {
+            ExcelImportEngine targetEngine = this.engine != null ? this.engine : getDefaultImportEngine();
+            if (inputStream != null) {
+                targetEngine.importMultiSheet(inputStream, tasks, password, ignoreEmptyRow);
+                return;
+            }
+            if (bytes != null) {
+                targetEngine.importMultiSheetFromBytes(bytes, tasks, password, ignoreEmptyRow);
+                return;
+            }
+            try {
+                targetEngine.importMultiSheetFromFile(file, tasks, password, ignoreEmptyRow);
+            } catch (IOException e) {
+                throw new io.gitee.kit.ExcelException("Failed to import multi-sheet Excel from file [" + file + "]: " + e.getMessage());
             }
         }
     }

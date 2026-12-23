@@ -3,6 +3,7 @@ package io.gitee;
 import io.gitee.aop.DynamicNameAspect;
 import io.gitee.aop.ExportExcelReturnValueHandler;
 import io.gitee.aop.ImportExcelArgumentResolver;
+import io.gitee.config.DictServiceConfiguration;
 import io.gitee.config.ExcelConfigProperties;
 import io.gitee.processor.NameProcessor;
 import io.gitee.processor.NameSpelExpressionProcessor;
@@ -29,7 +30,7 @@ import java.util.List;
  * @since 2021/3/29 16:03
  */
 @AutoConfiguration
-@Import({ExcelHandlerConfiguration.class, io.gitee.config.DictServiceConfiguration.class})
+@Import({ExcelHandlerConfiguration.class, DictServiceConfiguration.class})
 @EnableConfigurationProperties(ExcelConfigProperties.class)
 public class ExportExcelAutoConfiguration implements SmartInitializingSingleton {
 
