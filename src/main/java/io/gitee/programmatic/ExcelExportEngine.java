@@ -90,50 +90,32 @@ public class ExcelExportEngine implements ApplicationContextAware {
         Objects.requireNonNull(outputStream, "OutputStream must not be null");
 
         ExcelWriter writer = buildWriter(config, outputStream);
-        for (SheetConfig sheetConfig : config.getSheets()) {
-            List<?> data = sheetConfig.getData();
-            Class<?> dataClass = sheetConfig.getDataClass();
+        try {
+            for (SheetConfig sheetConfig : config.getSheets()) {
+                List<?> data = sheetConfig.getData() != null ? sheetConfig.getData() : Collections.emptyList();
+                Class<?> dataClass = sheetConfig.getDataClass();
+                boolean hasData = !data.isEmpty();
 
-            if (dataClass != null && hasAnnotationOnFields(dataClass, DynamicHeaders.class)) {
-                writeDynamicHeaders(writer, sheetConfig, config);
-            } else if (dataClass != null && hasAnnotationOnFields(dataClass, FlattenList.class)) {
-                writeFlattenList(writer, sheetConfig, config);
-            } else if (dataClass != null && hasAnnotationOnFields(dataClass, FlattenProperty.class)) {
-                writeFlattenProperty(writer, sheetConfig, config);
-            } else if (dataClass != null && hasAnnotationOnFields(dataClass, RelatedSheet.class)) {
-                writeRelatedSheet(writer, sheetConfig, config);
-            } else {
-                WriteSheet sheet = buildSheet(sheetConfig, config);
-                if (config.isFill()) {
-                    writer.fill(data, sheet);
+                if (hasData && dataClass != null && hasEnabledDynamicHeaders(dataClass)) {
+                    writeDynamicHeaders(writer, sheetConfig, config);
+                } else if (hasData && dataClass != null && hasAnnotationOnFields(dataClass, FlattenList.class)) {
+                    writeFlattenList(writer, sheetConfig, config);
+                } else if (hasData && dataClass != null && hasAnnotationOnFields(dataClass, FlattenProperty.class)) {
+                    writeFlattenProperty(writer, sheetConfig, config);
+                } else if (hasData && dataClass != null && hasEnabledRelatedSheet(dataClass)) {
+                    writeRelatedSheet(writer, sheetConfig, config);
                 } else {
-                    writer.write(data, sheet);
+                    WriteSheet sheet = buildSheet(sheetConfig, config);
+                    if (config.isFill()) {
+                        writer.fill(data, sheet);
+                    } else {
+                        writer.write(data, sheet);
+                    }
                 }
             }
+        } finally {
+            writer.finish();
         }
-        writer.finish();
-    }
-
-    /**
-     * 导出到 HttpServletResponse，自动设置响应头
-     */
-    public void export(ExportConfig config, javax.servlet.http.HttpServletResponse response) throws IOException {
-        Objects.requireNonNull(config, "ExportConfig must not be null");
-        Objects.requireNonNull(response, "HttpServletResponse must not be null");
-
-        String fileName = config.getFileName() != null ? config.getFileName() : UUID.randomUUID().toString();
-        String fullFileName = java.net.URLEncoder.encode(fileName, "UTF-8") + config.getSuffix().getValue();
-        String contentType = org.springframework.http.MediaTypeFactory.getMediaType(fullFileName)
-                .map(org.springframework.http.MediaType::toString)
-                .orElse("application/vnd.ms-excel");
-        response.setContentType(contentType);
-        response.setCharacterEncoding("utf-8");
-        response.setHeader(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION,
-                "attachment;filename*=utf-8''" + fullFileName);
-        response.setHeader(org.springframework.http.HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS,
-                org.springframework.http.HttpHeaders.CONTENT_DISPOSITION);
-
-        export(config, (OutputStream) response.getOutputStream());
     }
 
     /**
@@ -157,13 +139,23 @@ public class ExcelExportEngine implements ApplicationContextAware {
     // ========== Writer 构建 ==========
 
     private ExcelWriter buildWriter(ExportConfig config, OutputStream os) {
+        boolean needInMemory = config.isInMemory();
+        WatermarkConfig watermark = config.getWatermark();
+        boolean hasWatermark = watermark != null && watermark.isEnabled() && StringUtils.hasText(watermark.getText());
+        boolean hasChart = config.getCharts().stream()
+                .anyMatch(c -> c != null && c.isEnabled() && StringUtils.hasText(c.getTitle()));
+        if (hasChart || hasWatermark) {
+            needInMemory = true;
+            log.info("Chart or watermark feature enabled, forcing inMemory mode for XSSFSheet support");
+        }
+
         ExcelWriterBuilder builder = FastExcel.write(os)
                 .registerConverter(LocalDateStringConverter.INSTANCE)
                 .registerConverter(LocalDateTimeStringConverter.INSTANCE)
                 .registerConverter(new NestedObjectConverter())
-                .autoCloseStream(true)
+                .autoCloseStream(config.isAutoCloseStream())
                 .excelType(config.getSuffix())
-                .inMemory(config.isInMemory());
+                .inMemory(needInMemory);
 
         if (StringUtils.hasText(config.getPassword())) {
             builder.password(config.getPassword());
@@ -178,12 +170,16 @@ public class ExcelExportEngine implements ApplicationContextAware {
         for (Class<? extends WriteHandler> clazz : config.getWriteHandlerClasses()) {
             builder.registerWriteHandler(BeanUtils.instantiateClass(clazz));
         }
+        for (WriteHandler handler : config.getWriteHandlers()) {
+            if (handler != null) {
+                builder.registerWriteHandler(handler);
+            }
+        }
         if (config.isI18nHeader() && i18nHeaderCellWriteHandler != null) {
             builder.registerWriteHandler(i18nHeaderCellWriteHandler);
         }
 
-        WatermarkConfig watermark = config.getWatermark();
-        if (watermark != null && watermark.isEnabled() && StringUtils.hasText(watermark.getText())) {
+        if (hasWatermark) {
             builder.registerWriteHandler(new ExcelWatermarkWriteHandler(toExcelWatermarkAnnotation(watermark)));
         }
 
@@ -193,26 +189,44 @@ public class ExcelExportEngine implements ApplicationContextAware {
         for (Class<? extends Converter> clazz : config.getConverterClasses()) {
             builder.registerConverter(BeanUtils.instantiateClass(clazz));
         }
+        for (Converter<?> converter : config.getConverters()) {
+            if (converter != null) {
+                builder.registerConverter(converter);
+            }
+        }
 
+        String resolvedTemplatePath = StringUtils.hasText(config.getTemplatePath())
+                ? config.getTemplatePath() : this.templatePath;
         if (StringUtils.hasText(config.getTemplate())) {
+            String path = resolveTemplateClasspath(resolvedTemplatePath, config.getTemplate());
             try {
-                String path = templatePath + File.separator + config.getTemplate();
                 InputStream inputStream;
                 if (applicationContext != null) {
                     inputStream = new org.springframework.core.io.ClassPathResource(path).getInputStream();
                 } else {
                     inputStream = Thread.currentThread().getContextClassLoader().getResourceAsStream(path);
                 }
-                if (inputStream != null) {
-                    builder.withTemplate(inputStream);
+                if (inputStream == null) {
+                    throw new io.gitee.kit.ExcelException("Template not found on classpath: " + path);
                 }
+                builder.withTemplate(inputStream);
             } catch (IOException e) {
-                throw new io.gitee.kit.ExcelException("Failed to load template: " + e.getMessage());
+                throw new io.gitee.kit.ExcelException("Failed to load template [" + path + "]: " + e.getMessage());
             }
         }
 
-        builder = enhancer.enhanceExcel(builder, config, templatePath);
+        if (config.getWriterBuilderCustomizer() != null) {
+            builder = config.getWriterBuilderCustomizer().apply(builder);
+        } else {
+            builder = enhancer.enhanceExcel(builder, config, resolvedTemplatePath);
+        }
         return builder.build();
+    }
+
+    private String resolveTemplateClasspath(String basePath, String templateName) {
+        String normalizedBase = basePath != null ? basePath.replace('\\', '/').replaceAll("^/+|/+$", "") : "";
+        String normalizedName = templateName.replace('\\', '/').replaceAll("^/+", "");
+        return normalizedBase.isEmpty() ? normalizedName : normalizedBase + "/" + normalizedName;
     }
 
     // ========== Sheet 构建 ==========
@@ -277,11 +291,17 @@ public class ExcelExportEngine implements ApplicationContextAware {
             writerSheetBuilder.registerWriteHandler(new ExcelLineWriteHandler(dataClass));
         }
 
+        // Progress
+        int totalRows = sheetConfig.getData() != null ? sheetConfig.getData().size() : 0;
+        if (config.getProgressListener() != null && totalRows > 0) {
+            writerSheetBuilder.registerWriteHandler(
+                    new ProgressWriteHandler(config.getProgressListener(), totalRows, config.getProgressInterval(), sheetName));
+        }
+
         // Charts
         if (dataClass != null && !config.getCharts().isEmpty()) {
-            int totalRows = sheetConfig.getData() != null ? sheetConfig.getData().size() : 0;
             for (ChartConfig chartConfig : config.getCharts()) {
-                if (totalRows > 0 && chartConfig.isEnabled() && StringUtils.hasText(chartConfig.getTitle())) {
+                if (totalRows > 0 && chartConfig != null && chartConfig.isEnabled() && StringUtils.hasText(chartConfig.getTitle())) {
                     writerSheetBuilder.registerWriteHandler(
                             new ExcelChartWriteHandler(toExcelChartAnnotation(chartConfig), dataClass, 1, totalRows));
                 }
@@ -412,11 +432,13 @@ public class ExcelExportEngine implements ApplicationContextAware {
             this.mergeRegions = mergeRegions;
         }
 
-        public void afterSheetCreate(cn.idev.excel.write.metadata.holder.WriteSheetHolder sheetHolder,
-                                     cn.idev.excel.write.metadata.holder.WriteWorkbookHolder workbookHolder) {
+        @Override
+        public void afterSheetCreate(cn.idev.excel.write.metadata.holder.WriteWorkbookHolder workbookHolder,
+                                     cn.idev.excel.write.metadata.holder.WriteSheetHolder sheetHolder) {
             this.sheet = sheetHolder.getSheet();
         }
 
+        @Override
         public void afterWorkbookDispose(cn.idev.excel.write.metadata.holder.WriteWorkbookHolder workbookHolder) {
             if (sheet != null && mergeRegions != null && !mergeRegions.isEmpty()) {
                 for (ListEntityExpander.MergeRegion region : mergeRegions) {
@@ -458,6 +480,26 @@ public class ExcelExportEngine implements ApplicationContextAware {
     private boolean hasAnnotationOnFields(Class<?> dataClass, Class<? extends Annotation> annotationType) {
         for (Field field : dataClass.getDeclaredFields()) {
             if (field.isAnnotationPresent(annotationType)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean hasEnabledDynamicHeaders(Class<?> dataClass) {
+        for (Field field : dataClass.getDeclaredFields()) {
+            DynamicHeaders annotation = field.getAnnotation(DynamicHeaders.class);
+            if (annotation != null && annotation.enabled()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean hasEnabledRelatedSheet(Class<?> dataClass) {
+        for (Field field : dataClass.getDeclaredFields()) {
+            RelatedSheet annotation = field.getAnnotation(RelatedSheet.class);
+            if (annotation != null && annotation.enabled()) {
                 return true;
             }
         }

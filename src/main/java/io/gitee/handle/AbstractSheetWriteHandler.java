@@ -13,6 +13,9 @@ import io.gitee.head.HeadMeta;
 import io.gitee.head.I18nHeaderCellWriteHandler;
 import io.gitee.kit.ExcelException;
 import io.gitee.listener.ExportProgressListener;
+import io.gitee.programmatic.ExcelExportEngine;
+import io.gitee.programmatic.ExportConfig;
+import io.gitee.programmatic.SheetConfig;
 import cn.idev.excel.ExcelWriter;
 import cn.idev.excel.FastExcel;
 import cn.idev.excel.annotation.ExcelProperty;
@@ -75,6 +78,11 @@ public abstract class AbstractSheetWriteHandler implements SheetWriteHandler, Ap
     @Autowired(required = false)
     private I18nHeaderCellWriteHandler i18nHeaderCellWriteHandler;
 
+    @Getter
+    @Setter
+    @Autowired(required = false)
+    private ExcelExportEngine excelExportEngine;
+
     @Override
     public void check(ExportExcel responseExcel) {
         if (responseExcel.sheets().length == 0) {
@@ -104,6 +112,63 @@ public abstract class AbstractSheetWriteHandler implements SheetWriteHandler, Ap
     }
 
     /**
+     * 统一委托给 {@link ExcelExportEngine} 执行导出，消除注解模式与编程式模式的重复逻辑
+     *
+     * @param sheetDataList 每个 Sheet 对应的数据列表
+     * @param response      HttpServletResponse
+     * @param responseExcel @ExportExcel 注解
+     */
+    @SneakyThrows(IOException.class)
+    protected void exportWithEngine(List<List<?>> sheetDataList, HttpServletResponse response, ExportExcel responseExcel) {
+        ExportConfig config = ExportConfig.fromAnnotation(responseExcel);
+        Sheet[] sheets = responseExcel.sheets();
+        for (int i = 0; i < sheets.length; i++) {
+            List<?> data = (sheetDataList != null && i < sheetDataList.size()) ? sheetDataList.get(i) : Collections.emptyList();
+            config.getSheets().add(SheetConfig.fromAnnotation(sheets[i], data));
+        }
+
+        // 组装 @ExportProgress 配置
+        RequestAttributes requestAttributes = RequestContextHolder.getRequestAttributes();
+        if (requestAttributes != null) {
+            ExportProgress exportProgress = (ExportProgress) requestAttributes.getAttribute(
+                    ExportExcelReturnValueHandler.EXPORT_PROGRESS_KEY, RequestAttributes.SCOPE_REQUEST);
+            if (exportProgress != null && exportProgress.enabled()) {
+                try {
+                    ExportProgressListener listener = applicationContext != null
+                            ? applicationContext.getBean(exportProgress.listener())
+                            : BeanUtils.instantiateClass(exportProgress.listener());
+                    config.setProgressListener(listener);
+                    config.setProgressInterval(exportProgress.interval());
+                } catch (Exception e) {
+                    throw new ExcelException("Failed to create progress listener: " + e.getMessage());
+                }
+            }
+        }
+
+        // 兼容旧版 WriterBuilderEnhancer.enhanceExcel(builder, response, responseExcel, templatePath)
+        String templatePath = configProperties.getTemplatePath();
+        config.setWriterBuilderCustomizer(builder ->
+                excelWriterBuilderEnhance.enhanceExcel(builder, response, responseExcel, templatePath));
+
+        resolveEngine().export(config, response.getOutputStream());
+    }
+
+    private ExcelExportEngine resolveEngine() {
+        if (excelExportEngine != null) {
+            return excelExportEngine;
+        }
+        ExcelExportEngine engine = new ExcelExportEngine(
+                configProperties,
+                converterProvider.getIfAvailable(Collections::emptyList),
+                excelWriterBuilderEnhance);
+        if (applicationContext != null) {
+            engine.setApplicationContext(applicationContext);
+        }
+        engine.setI18nHeaderCellWriteHandler(i18nHeaderCellWriteHandler);
+        return engine;
+    }
+
+    /**
      * 通用的获取ExcelWriter方法
      *
      * @param response      HttpServletResponse
@@ -112,13 +177,15 @@ public abstract class AbstractSheetWriteHandler implements SheetWriteHandler, Ap
      */
     @SneakyThrows(IOException.class)
     public ExcelWriter getExcelWriter(HttpServletResponse response, ExportExcel responseExcel) {
-        // 检查是否有图表配置，如果有则必须使用 inMemory 模式
+        // 检查是否有图表或水印配置，如果有则必须使用 inMemory 模式（需要 XSSFSheet 支持）
         boolean needInMemory = responseExcel.inMemory();
         boolean hasChart = (responseExcel.chart() != null && responseExcel.chart().enabled()) ||
                           (responseExcel.charts() != null && responseExcel.charts().length > 0);
-        if (hasChart) {
+        ExcelWatermark watermark = responseExcel.watermark();
+        boolean hasWatermark = watermark != null && watermark.enabled() && StringUtils.hasText(watermark.text());
+        if (hasChart || hasWatermark) {
             needInMemory = true;
-            log.info("Chart feature enabled, forcing inMemory mode for XSSFSheet support");
+            log.info("Chart or watermark feature enabled, forcing inMemory mode for XSSFSheet support");
         }
 
         ExcelWriterBuilder writerBuilder = FastExcel.write(response.getOutputStream())
@@ -152,8 +219,7 @@ public abstract class AbstractSheetWriteHandler implements SheetWriteHandler, Ap
         }
 
         // 处理水印配置
-        ExcelWatermark watermark = responseExcel.watermark();
-        if (watermark != null && watermark.enabled() && StringUtils.hasText(watermark.text())) {
+        if (hasWatermark) {
             writerBuilder.registerWriteHandler(new io.gitee.handle.ExcelWatermarkWriteHandler(watermark));
         }
 

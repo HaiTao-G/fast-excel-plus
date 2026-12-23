@@ -6,6 +6,7 @@ import io.gitee.enhance.DefaultWriterBuilderEnhancer;
 import io.gitee.enhance.WriterBuilderEnhancer;
 import io.gitee.handle.*;
 import io.gitee.programmatic.ExcelExportEngine;
+import io.gitee.programmatic.ExcelImportEngine;
 import io.gitee.programmatic.FastExcelPlus;
 import io.gitee.head.I18nHeaderCellWriteHandler;
 import cn.idev.excel.converters.Converter;
@@ -122,6 +123,18 @@ public class ExcelHandlerConfiguration {
                 writerBuilderEnhancer());
         i18nProvider.ifAvailable(engine::setI18nHeaderCellWriteHandler);
         FastExcelPlus.setDefaultEngine(engine);
+        return engine;
+    }
+
+    /**
+     * 编程式导入引擎
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public ExcelImportEngine excelImportEngine() {
+        ExcelImportEngine engine = new ExcelImportEngine(
+                converterProvider.getIfAvailable(Collections::emptyList));
+        FastExcelPlus.setDefaultImportEngine(engine);
         return engine;
     }
 

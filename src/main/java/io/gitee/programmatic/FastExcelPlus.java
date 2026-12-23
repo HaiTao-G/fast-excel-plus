@@ -3,9 +3,12 @@ package io.gitee.programmatic;
 import cn.idev.excel.converters.Converter;
 import cn.idev.excel.support.ExcelTypeEnum;
 import cn.idev.excel.write.handler.WriteHandler;
+import io.gitee.annotation.ImportExcel;
+import io.gitee.handle.ListAnalysisEventListener;
 import io.gitee.head.HeadGenerator;
+import io.gitee.listener.ExportProgressListener;
+import io.gitee.listener.ImportProgressListener;
 
-import javax.servlet.http.HttpServletResponse;
 import java.io.*;
 import java.util.*;
 
@@ -46,16 +49,40 @@ import java.util.*;
 public final class FastExcelPlus {
 
     private static volatile ExcelExportEngine defaultEngine;
+    private static volatile ExcelImportEngine defaultImportEngine;
 
     private FastExcelPlus() {
     }
 
     /**
-     * 设置默认引擎（由 Spring 自动配置调用）
+     * 设置默认导出引擎（由 Spring 自动配置调用）
      */
     public static void setDefaultEngine(ExcelExportEngine engine) {
         defaultEngine = engine;
     }
+
+    /**
+     * 获取默认导出引擎（非 Spring 环境自动降级为默认实例）
+     */
+    public static ExcelExportEngine getDefaultExportEngine() {
+        return defaultEngine != null ? defaultEngine : new ExcelExportEngine();
+    }
+
+    /**
+     * 设置默认导入引擎（由 Spring 自动配置调用）
+     */
+    public static void setDefaultImportEngine(ExcelImportEngine engine) {
+        defaultImportEngine = engine;
+    }
+
+    /**
+     * 获取默认导入引擎（非 Spring 环境自动降级为默认实例）
+     */
+    public static ExcelImportEngine getDefaultImportEngine() {
+        return defaultImportEngine != null ? defaultImportEngine : new ExcelImportEngine();
+    }
+
+    // ========== 导出入口 ==========
 
     /**
      * 单 Sheet 导出，预设数据
@@ -76,6 +103,36 @@ public final class FastExcelPlus {
      */
     public static FastExcelPlusBuilder fill(List<?> data) {
         return new FastExcelPlusBuilder(data).fill(true);
+    }
+
+    // ========== 导入入口 ==========
+
+    /**
+     * 从 InputStream 编程式导入 Excel
+     */
+    public static <T> FastExcelImportBuilder<T> read(InputStream inputStream, Class<T> dataClass) {
+        return new FastExcelImportBuilder<>(inputStream, dataClass);
+    }
+
+    /**
+     * 从本地 File 编程式导入 Excel
+     */
+    public static <T> FastExcelImportBuilder<T> read(File file, Class<T> dataClass) {
+        return new FastExcelImportBuilder<>(file, dataClass);
+    }
+
+    /**
+     * 从本地文件路径编程式导入 Excel
+     */
+    public static <T> FastExcelImportBuilder<T> read(String filePath, Class<T> dataClass) {
+        return new FastExcelImportBuilder<>(new File(filePath), dataClass);
+    }
+
+    /**
+     * 从字节数组编程式导入 Excel
+     */
+    public static <T> FastExcelImportBuilder<T> read(byte[] bytes, Class<T> dataClass) {
+        return new FastExcelImportBuilder<>(bytes, dataClass);
     }
 
     // ========== Builder ==========
@@ -113,6 +170,11 @@ public final class FastExcelPlus {
 
         public FastExcelPlusBuilder inMemory(boolean inMemory) {
             config.setInMemory(inMemory);
+            return this;
+        }
+
+        public FastExcelPlusBuilder autoCloseStream(boolean autoCloseStream) {
+            config.setAutoCloseStream(autoCloseStream);
             return this;
         }
 
@@ -167,9 +229,30 @@ public final class FastExcelPlus {
             return this;
         }
 
+        public FastExcelPlusBuilder writeHandler(WriteHandler... handlers) {
+            config.getWriteHandlers().addAll(Arrays.asList(handlers));
+            return this;
+        }
+
         @SafeVarargs
         public final FastExcelPlusBuilder converter(Class<? extends Converter>... converters) {
             config.getConverterClasses().addAll(Arrays.asList(converters));
+            return this;
+        }
+
+        public FastExcelPlusBuilder converter(Converter<?>... converters) {
+            config.getConverters().addAll(Arrays.asList(converters));
+            return this;
+        }
+
+        public FastExcelPlusBuilder progressListener(ExportProgressListener listener) {
+            config.setProgressListener(listener);
+            return this;
+        }
+
+        public FastExcelPlusBuilder progressListener(ExportProgressListener listener, int interval) {
+            config.setProgressListener(listener);
+            config.setProgressInterval(interval);
             return this;
         }
 
@@ -261,26 +344,18 @@ public final class FastExcelPlus {
         // === 终端方法 ===
 
         public void writeTo(OutputStream outputStream) {
-            buildConfig();
-            resolveEngine().export(config, outputStream);
-        }
-
-        public void writeTo(HttpServletResponse response) throws IOException {
-            buildConfig();
-            resolveEngine().export(config, response);
+            resolveExportEngine().export(buildExportConfig(), outputStream);
         }
 
         public void writeToFile(String filePath) throws IOException {
-            buildConfig();
-            resolveEngine().exportToFile(config, filePath);
+            resolveExportEngine().exportToFile(buildExportConfig(), filePath);
         }
 
         public InputStream asInputStream() {
-            buildConfig();
-            return resolveEngine().exportAsInputStream(config);
+            return resolveExportEngine().exportAsInputStream(buildExportConfig());
         }
 
-        // === 内部 ===
+        // === 内部（包内可见供 FastExcelWeb 复用） ===
 
         private SheetConfig ensureCurrentSheet() {
             if (currentSheet == null) {
@@ -289,7 +364,7 @@ public final class FastExcelPlus {
             return currentSheet;
         }
 
-        private void buildConfig() {
+        ExportConfig buildExportConfig() {
             if (currentSheet != null) {
                 autoDetectDataClass(currentSheet);
                 config.getSheets().add(0, currentSheet);
@@ -301,6 +376,7 @@ public final class FastExcelPlus {
             if (config.getSheets().isEmpty()) {
                 throw new io.gitee.kit.ExcelException("At least one sheet must be configured");
             }
+            return config;
         }
 
         private void autoDetectDataClass(SheetConfig sheet) {
@@ -309,14 +385,130 @@ public final class FastExcelPlus {
             }
         }
 
-        private ExcelExportEngine resolveEngine() {
+        ExcelExportEngine resolveExportEngine() {
             if (this.engine != null) {
                 return this.engine;
             }
-            if (defaultEngine != null) {
-                return defaultEngine;
+            return getDefaultExportEngine();
+        }
+    }
+
+    // ========== 导入 Builder ==========
+
+    public static class FastExcelImportBuilder<T> {
+
+        private final ImportConfig<T> config = new ImportConfig<>();
+        private final InputStream inputStream;
+        private final File file;
+        private final byte[] bytes;
+        private ExcelImportEngine engine;
+
+        FastExcelImportBuilder(InputStream inputStream, Class<T> dataClass) {
+            this.inputStream = Objects.requireNonNull(inputStream, "InputStream must not be null");
+            this.file = null;
+            this.bytes = null;
+            this.config.setDataClass(Objects.requireNonNull(dataClass, "dataClass must not be null"));
+        }
+
+        FastExcelImportBuilder(File file, Class<T> dataClass) {
+            this.inputStream = null;
+            this.file = Objects.requireNonNull(file, "File must not be null");
+            this.bytes = null;
+            this.config.setDataClass(Objects.requireNonNull(dataClass, "dataClass must not be null"));
+        }
+
+        FastExcelImportBuilder(byte[] bytes, Class<T> dataClass) {
+            this.inputStream = null;
+            this.file = null;
+            this.bytes = Objects.requireNonNull(bytes, "bytes must not be null");
+            this.config.setDataClass(Objects.requireNonNull(dataClass, "dataClass must not be null"));
+        }
+
+        public FastExcelImportBuilder<T> sheetNo(int sheetNo) {
+            config.setSheetNo(sheetNo);
+            return this;
+        }
+
+        public FastExcelImportBuilder<T> sheetName(String sheetName) {
+            config.setSheetName(sheetName);
+            return this;
+        }
+
+        public FastExcelImportBuilder<T> headRowNumber(int headRowNumber) {
+            config.setHeadRowNumber(headRowNumber);
+            return this;
+        }
+
+        public FastExcelImportBuilder<T> ignoreEmptyRow(boolean ignoreEmptyRow) {
+            config.setIgnoreEmptyRow(ignoreEmptyRow);
+            return this;
+        }
+
+        public FastExcelImportBuilder<T> imageReadMode(ImportExcel.ImageReadMode imageReadMode) {
+            config.setImageReadMode(imageReadMode);
+            return this;
+        }
+
+        public FastExcelImportBuilder<T> readListener(ListAnalysisEventListener<T> listener) {
+            config.setReadListener(listener);
+            return this;
+        }
+
+        public FastExcelImportBuilder<T> readListener(Class<? extends ListAnalysisEventListener<?>> listenerClass) {
+            config.setReadListenerClass(listenerClass);
+            return this;
+        }
+
+        @SafeVarargs
+        public final FastExcelImportBuilder<T> converter(Class<? extends Converter>... converters) {
+            config.getConverterClasses().addAll(Arrays.asList(converters));
+            return this;
+        }
+
+        public FastExcelImportBuilder<T> converter(Converter<?>... converters) {
+            config.getConverters().addAll(Arrays.asList(converters));
+            return this;
+        }
+
+        public FastExcelImportBuilder<T> progressListener(ImportProgressListener listener) {
+            config.setProgressListener(listener);
+            return this;
+        }
+
+        public FastExcelImportBuilder<T> progressListener(ImportProgressListener listener, int interval) {
+            config.setProgressListener(listener);
+            config.setProgressInterval(interval);
+            return this;
+        }
+
+        public FastExcelImportBuilder<T> engine(ExcelImportEngine engine) {
+            this.engine = engine;
+            return this;
+        }
+
+        /**
+         * 执行导入并返回数据列表
+         */
+        public List<T> doRead() {
+            return doReadWithResult().getData();
+        }
+
+        /**
+         * 执行导入并返回完整结果（包含数据列表和校验错误信息）
+         */
+        public ImportResult<T> doReadWithResult() {
+            ExcelImportEngine targetEngine = this.engine != null ? this.engine : getDefaultImportEngine();
+            if (inputStream != null) {
+                return targetEngine.importExcel(inputStream, config);
             }
-            return new ExcelExportEngine();
+            if (bytes != null) {
+                return targetEngine.importFromBytes(bytes, config);
+            }
+            try {
+                return targetEngine.importFromFile(file, config);
+            } catch (IOException e) {
+                throw new io.gitee.kit.ExcelException("Failed to import Excel from file [" + file + "]: " + e.getMessage());
+            }
         }
     }
 }
