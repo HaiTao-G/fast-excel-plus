@@ -3,7 +3,7 @@ import { defineConfig } from 'vitepress'
 export default defineConfig({
   lang: 'zh-CN',
   title: 'fast-excel-plus',
-  description: '基于 FastExcel 的 Excel 导入导出增强工具',
+  description: '基于 FastExcel 的 Excel 导入导出增强工具，支持注解声明式与编程式双引擎',
   base: '/fast-excel-plus/',
 
   head: [
@@ -16,7 +16,10 @@ export default defineConfig({
 
     nav: [
       { text: '指南', link: '/guide/introduction', activeMatch: '/guide/' },
-      { text: 'API参考', link: '/api/', activeMatch: '/api/' },
+      { text: '导出功能', link: '/export/basic-export', activeMatch: '/export/' },
+      { text: '导入功能', link: '/import/basic-import', activeMatch: '/import/' },
+      { text: '高级功能', link: '/advanced/data-validation', activeMatch: '/advanced/' },
+      { text: '编程式 API', link: '/api/', activeMatch: '/api/' },
       { text: 'GitHub', link: 'https://github.com/HaiTao-G/fast-excel-plus' },
     ],
 
@@ -36,9 +39,9 @@ export default defineConfig({
         items: [
           { text: '基本导出', link: '/export/basic-export' },
           { text: '多Sheet导出', link: '/export/multi-sheet' },
-          { text: '模板导出', link: '/export/template-export' },
+          { text: '模板导出与填充', link: '/export/template-export' },
           { text: '动态文件名', link: '/export/dynamic-filename' },
-          { text: '自定义样式', link: '/export/custom-style' },
+          { text: '自定义样式与扩展', link: '/export/custom-style' },
           { text: '合并单元格', link: '/export/merge-cells' },
           { text: '进度回调', link: '/export/progress-callback' },
           { text: '嵌套对象导出', link: '/export/nested-object' },
@@ -54,6 +57,9 @@ export default defineConfig({
           { text: '基本导入', link: '/import/basic-import' },
           { text: '嵌套对象导入', link: '/import/nested-object' },
           { text: 'List聚合导入', link: '/import/list-aggregation' },
+          { text: '图片导入', link: '/import/image-import' },
+          { text: '跨字段校验', link: '/import/cross-field-validation' },
+          { text: '导入进度与错误处理', link: '/import/progress-and-errors' },
         ],
       },
       {
@@ -69,16 +75,17 @@ export default defineConfig({
           { text: 'Excel加密', link: '/advanced/encryption' },
           { text: '水印', link: '/advanced/watermark' },
           { text: '图表导出', link: '/advanced/chart-export' },
-          { text: '冻结窗格', link: '/advanced/freeze-panes' },
+          { text: 'Sheet样式与冻结窗格', link: '/advanced/freeze-panes' },
           { text: '条件格式', link: '/advanced/conditional-format' },
           { text: '批注', link: '/advanced/comment' },
         ],
       },
       {
-        text: 'API参考',
+        text: 'API与架构',
         collapsed: false,
         items: [
-          { text: '编程式 API', link: '/api/index' },
+          { text: '编程式 API（导出与导入）', link: '/api/index' },
+          { text: '技术架构设计', link: '/technical-design' },
         ],
       },
     ],
