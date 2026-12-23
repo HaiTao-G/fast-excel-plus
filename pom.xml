@@ -85,7 +85,7 @@
     </dependencies>
 
     <url>https://github.com/HaiTao-G/fast-excel-plus</url>
-    <description>Super cache annotation</description>
+    <description>Enhanced Excel import and export library based on FastExcel, supporting both declarative annotations and programmatic fluent API.</description>
 
 
     <licenses>
