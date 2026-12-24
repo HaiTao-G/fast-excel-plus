@@ -32,7 +32,7 @@ export default defineConfig({
       },
       {
         text: '声明式接口',
-        activeMatch: '^/(export|import)/',
+        activeMatch: '^/(export/(basic-export|multi-sheet|template-export|dynamic-filename|progress-callback)|import/(basic-import|template-generator|cross-field-validation|progress-and-errors))',
         items: [
           {
             text: '导出接口（@ExportExcel）',
@@ -47,9 +47,9 @@ export default defineConfig({
           {
             text: '导入接口（@ImportExcel）',
             items: [
-              { text: '📥 基本导入', link: '/import/basic-import' },
+              { text: '📥 基本导入与校验', link: '/import/basic-import' },
+              { text: '📄 导入模板生成', link: '/import/template-generator' },
               { text: '🛡️ 跨字段校验', link: '/import/cross-field-validation' },
-              { text: '🖼️ 图片导入', link: '/import/image-import' },
               { text: '📋 导入进度与错误处理', link: '/import/progress-and-errors' },
             ],
           },
@@ -79,25 +79,38 @@ export default defineConfig({
       },
       {
         text: '高级特性',
-        activeMatch: '^/advanced/|/technical-design',
+        activeMatch: '^/(export/(nested-object|list-expand|dynamic-header|merge-cells|custom-style|conditional-style)|import/(nested-object|list-aggregation|image-import)|advanced/)',
         items: [
           {
             text: '复杂数据结构',
             items: [
-              { text: '🧬 嵌套对象导出 / 导入', link: '/export/nested-object' },
-              { text: '📦 List 展开 / 聚合', link: '/export/list-expand' },
+              { text: '🧬 嵌套对象导出', link: '/export/nested-object' },
+              { text: '🧩 嵌套对象导入', link: '/import/nested-object' },
+              { text: '📦 List 展开导出', link: '/export/list-expand' },
+              { text: '🧱 List 聚合导入', link: '/import/list-aggregation' },
               { text: '🔀 动态表头导出', link: '/export/dynamic-header' },
               { text: '🧭 多 Sheet 关联导出', link: '/advanced/multi-sheet-linked' },
             ],
           },
           {
-            text: '样式、安全与架构',
+            text: '样式、媒体与安全',
             items: [
-              { text: '🎨 样式、图表与水印', link: '/export/custom-style' },
-              { text: '🔐 加密、脱敏、字典与国际化', link: '/advanced/data-masking' },
-              { text: '🏛️ 技术架构设计', link: '/technical-design' },
+              { text: '🔗 合并、样式与条件格式', link: '/export/merge-cells' },
+              { text: '📷 图片导出与导入', link: '/advanced/image-export' },
+              { text: '📉 图表与水印', link: '/advanced/chart-export' },
+              { text: '🔐 加密、脱敏、字典与行号', link: '/advanced/encryption' },
             ],
           },
+        ],
+      },
+      {
+        text: '企业实战',
+        activeMatch: '^/(practice/|technical-design)',
+        items: [
+          { text: '👁️ 导入预览与确认入库', link: '/practice/preview-import' },
+          { text: '⚡ 异步导入与 SSE 实时进度', link: '/practice/async-sse-progress' },
+          { text: '🧪 编程式内存闭环测试', link: '/practice/roundtrip-testing' },
+          { text: '🏛️ 技术架构设计', link: '/technical-design' },
         ],
       },
     ],
@@ -132,9 +145,9 @@ export default defineConfig({
             text: '导入接口（@ImportExcel）',
             collapsed: false,
             items: [
-              { text: '📥 基本导入', link: '/import/basic-import' },
+              { text: '📥 基本导入与校验', link: '/import/basic-import' },
+              { text: '📄 导入模板生成', link: '/import/template-generator' },
               { text: '🛡️ 跨字段校验', link: '/import/cross-field-validation' },
-              { text: '🖼️ 图片导入', link: '/import/image-import' },
               { text: '📋 导入进度与错误处理', link: '/import/progress-and-errors' },
             ],
           },
@@ -169,11 +182,11 @@ export default defineConfig({
         collapsed: false,
         items: [
           { text: '🧬 嵌套对象导出', link: '/export/nested-object' },
+          { text: '🧩 嵌套对象导入', link: '/import/nested-object' },
           { text: '📦 List 展开导出', link: '/export/list-expand' },
+          { text: '🧱 List 聚合导入', link: '/import/list-aggregation' },
           { text: '🔀 动态表头导出', link: '/export/dynamic-header' },
           { text: '🧭 多 Sheet 关联导出', link: '/advanced/multi-sheet-linked' },
-          { text: '🧩 嵌套对象导入', link: '/import/nested-object' },
-          { text: '🧱 List 聚合导入', link: '/import/list-aggregation' },
         ],
       },
       {
@@ -181,32 +194,49 @@ export default defineConfig({
         collapsed: false,
         items: [
           {
-            text: '样式与视觉增强',
+            text: '样式与单元格增强',
             collapsed: false,
             items: [
               { text: '🔗 合并单元格', link: '/export/merge-cells' },
               { text: '🎨 自定义样式与扩展', link: '/export/custom-style' },
               { text: '🎯 条件样式', link: '/export/conditional-style' },
               { text: '📊 原生条件格式', link: '/advanced/conditional-format' },
-              { text: '📷 图片导出', link: '/advanced/image-export' },
-              { text: '📉 图表导出', link: '/advanced/chart-export' },
-              { text: '💧 背景水印', link: '/advanced/watermark' },
               { text: '❄️ Sheet 样式与冻结窗格', link: '/advanced/freeze-panes' },
               { text: '💬 单元格批注', link: '/advanced/comment' },
               { text: '✅ 数据验证下拉框', link: '/advanced/data-validation' },
             ],
           },
           {
-            text: '安全、转换与架构',
+            text: '图片、图表与水印',
+            collapsed: false,
+            items: [
+              { text: '📷 图片导出', link: '/advanced/image-export' },
+              { text: '🖼️ 图片导入', link: '/import/image-import' },
+              { text: '📉 图表导出', link: '/advanced/chart-export' },
+              { text: '💧 背景水印', link: '/advanced/watermark' },
+            ],
+          },
+          {
+            text: '安全、转换与辅助',
             collapsed: false,
             items: [
               { text: '🔐 Excel 加密保护', link: '/advanced/encryption' },
               { text: '🕶️ 数据脱敏', link: '/advanced/data-masking' },
               { text: '📖 字典转换', link: '/advanced/dict-conversion' },
               { text: '🌍 表头国际化', link: '/advanced/i18n' },
-              { text: '🏛️ 技术架构设计', link: '/technical-design' },
+              { text: '🔢 自动行号', link: '/advanced/row-number' },
             ],
           },
+        ],
+      },
+      {
+        text: '企业级实战与架构',
+        collapsed: false,
+        items: [
+          { text: '👁️ 导入预览与确认入库', link: '/practice/preview-import' },
+          { text: '⚡ 异步导入与 SSE 实时进度', link: '/practice/async-sse-progress' },
+          { text: '🧪 编程式内存闭环测试', link: '/practice/roundtrip-testing' },
+          { text: '🏛️ 技术架构设计', link: '/technical-design' },
         ],
       },
     ],

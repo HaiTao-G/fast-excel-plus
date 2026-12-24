@@ -1,21 +1,23 @@
+---
+title: 数据验证
+outline: [2, 3]
+---
+
 # 数据验证
 
-为 Excel 列添加数据验证规则，限制用户输入，确保数据质量。
+`@ExcelValidation` 用于在导出的 Excel（尤其是导入模板）中为指定列添加原生数据验证规则，支持下拉列表、数值范围、整数、小数、日期、时间、文本长度、自定义公式及纯输入提示，有效约束用户填写规范。
 
-## 支持的验证类型
-
-- 下拉列表（LIST）
-- 数值范围（NUMBER_RANGE、INTEGER、DECIMAL）
-- 日期验证（DATE、TIME）
-- 文本长度（TEXT_LENGTH）
-- 自定义公式（FORMULA）
-
-## 基本使用
+## 实体类配置示例
 
 ```java
 @Data
-public class EmployeeDTO {
-    @ExcelProperty("姓名")
+@Builder
+@NoArgsConstructor
+@AllArgsConstructor
+public class DataValidationDTO {
+
+    // 1. 文本长度验证
+    @ExcelProperty(value = "姓名", index = 0)
     @ExcelValidation(
         type = ValidationType.TEXT_LENGTH,
         minLength = 2,
@@ -26,61 +28,147 @@ public class EmployeeDTO {
     )
     private String name;
 
-    @ExcelProperty("性别")
+    // 2. 下拉列表验证
+    @ExcelProperty(value = "性别", index = 1)
     @ExcelValidation(
         type = ValidationType.LIST,
-        options = {"男", "女"},
-        errorMessage = "性别只能选择：男、女"
+        options = { "男", "女" },
+        errorMessage = "性别只能选择：男、女",
+        promptMessage = "请选择性别",
+        showPromptBox = true
     )
     private String gender;
 
-    @ExcelProperty("年龄")
+    // 3. 整数范围验证
+    @ExcelProperty(value = "年龄", index = 2)
     @ExcelValidation(
         type = ValidationType.INTEGER,
-        min = 18, max = 65,
-        errorMessage = "年龄必须在18-65之间"
+        min = 18,
+        max = 65,
+        errorMessage = "年龄必须在18-65之间",
+        promptMessage = "请输入18-65之间的整数",
+        showPromptBox = true
     )
     private Integer age;
+
+    // 4. 小数范围验证
+    @ExcelProperty(value = "工资", index = 3)
+    @ExcelValidation(
+        type = ValidationType.DECIMAL,
+        min = 3000.0,
+        max = 50000.0,
+        errorMessage = "工资必须在3000-50000之间",
+        promptMessage = "请输入3000-50000之间的数值",
+        showPromptBox = true
+    )
+    private Double salary;
+
+    // 5. 日期格式验证（配合 dateFormat）
+    @ExcelProperty(value = "入职日期", index = 4)
+    @ExcelValidation(
+        type = ValidationType.DATE,
+        dateFormat = "yyyy-MM-dd",
+        errorMessage = "请输入有效的日期格式",
+        promptMessage = "请输入日期，格式：yyyy-MM-dd",
+        showPromptBox = true
+    )
+    private LocalDate hireDate;
+
+    // 6. 任意值（仅用于单元格选中时展示填写提示，不阻止输入）
+    @ExcelProperty(value = "邮箱", index = 5)
+    @ExcelValidation(
+        type = ValidationType.ANY,
+        promptTitle = "邮箱格式提示",
+        promptMessage = "请输入有效的邮箱地址，例如：example@company.com",
+        showPromptBox = true,
+        showErrorBox = false
+    )
+    private String email;
 }
 ```
 
-## 如何使用验证规则
+## 导出调用方式
 
-在实体类字段上配置了 `@ExcelValidation` 后，无论使用注解模式还是编程式模式，框架都会**自动识别并应用**验证规则。
+实体字段标注 `@ExcelValidation` 后，`ExcelExportEngine` 会**自动检测并注册 `ExcelValidationWriteHandler`**；默认验证范围为第 `1` 行至第 `65535` 行，也可按需自定义起止行。
 
-### 1. 注解模式（推荐）
-
-只需在 Controller 方法上标注 `@ExportExcel` 即可，框架会自动完成 `ExcelValidationWriteHandler` 的注册与应用：
+### 1. 声明式注解（默认范围与自定义范围）
 
 ```java
-@GetMapping("/export")
-@ExportExcel(name = "员工列表", sheets = @Sheet(sheetName = "员工信息"))
-public List<EmployeeDTO> exportEmployees() {
-    return employeeService.findAll();
+// 默认验证范围（第 1 行 ~ 第 65535 行）
+@GetMapping("/validation")
+@ExportExcel(
+    name = "员工信息-数据验证",
+    sheets = @Sheet(sheetName = "员工信息")
+)
+public List<DataValidationDTO> validationExport() {
+    return testDataService.generateDataValidationData(10);
+}
+
+// 通过 @Sheet 的 validationStartRow / validationEndRow 自定义验证行范围
+@GetMapping("/validation-custom")
+@ExportExcel(
+    name = "员工信息-自定义验证",
+    sheets = @Sheet(
+        sheetName = "员工信息",
+        validationStartRow = 1,
+        validationEndRow = 1000
+    )
+)
+public List<DataValidationDTO> validationCustomExport() {
+    return testDataService.generateDataValidationData(10);
 }
 ```
 
-### 2. 编程式模式
-
-使用 `FastExcelPlus` 导出时，也会自动注册并应用实体类上的数据校验注解：
+### 2. 编程式导出（`FastExcelPlus.export()`）
 
 ```java
 FastExcelPlus.export(employees)
-    .dataClass(EmployeeDTO.class)
+    .dataClass(DataValidationDTO.class)
     .sheetName("员工信息")
-    .writeTo(response.getOutputStream());
+    .validationStartRow(1)
+    .validationEndRow(1000)
+    .writeTo(outputStream);
 ```
 
-## 注解属性说明
+## `@ExcelValidation` 属性说明
 
-| 属性 | 类型 | 说明 | 默认值 |
-|------|------|------|--------|
-| type | ValidationType | 验证类型 | - |
-| options | String[] | 下拉列表选项 | [] |
-| min | double | 最小值 | Double.MIN_VALUE |
-| max | double | 最大值 | Double.MAX_VALUE |
-| minLength | int | 最小长度 | 0 |
-| maxLength | int | 最大长度 | Integer.MAX_VALUE |
-| errorMessage | String | 错误提示消息 | "输入的数据无效" |
-| showPromptBox | boolean | 是否显示输入提示 | false |
+| API | 作用 | 类型 | 默认值 |
+| :--- | :--- | :--- | :--- |
+| `type` | 验证类型：`LIST`、`NUMBER_RANGE`、`INTEGER`、`DECIMAL`、`DATE`、`TIME`、`TEXT_LENGTH`、`FORMULA`、`ANY` | `ValidationType` | 必填 |
+| `options` | 下拉列表可选项数组，当 `type = ValidationType.LIST` 时使用 | `String[]` | `{}` |
+| `min` | 允许的最小值，当 `type` 为 `NUMBER_RANGE`、`INTEGER`、`DECIMAL` 时使用 | `double` | `Double.MIN_VALUE` |
+| `max` | 允许的最大值，当 `type` 为 `NUMBER_RANGE`、`INTEGER`、`DECIMAL` 时使用 | `double` | `Double.MAX_VALUE` |
+| `minLength` | 允许的最小文本长度，当 `type = ValidationType.TEXT_LENGTH` 时使用 | `int` | `0` |
+| `maxLength` | 允许的最大文本长度，当 `type = ValidationType.TEXT_LENGTH` 时使用 | `int` | `Integer.MAX_VALUE` |
+| `dateFormat` | 日期或时间格式，当 `type` 为 `DATE`、`TIME` 时使用 | `String` | `"yyyy-MM-dd"` |
+| `formula` | 自定义验证公式（如 `"{current_cell}>=18"`），当 `type = ValidationType.FORMULA` 时使用 | `String` | `""` |
+| `errorMessage` | 输入无效数据时弹窗显示的错误提示内容 | `String` | `"输入的数据无效"` |
+| `errorTitle` | 错误提示弹窗的标题 | `String` | `"数据验证错误"` |
+| `promptMessage` | 选中单元格时显示的输入提示内容 | `String` | `""` |
+| `promptTitle` | 输入提示框的标题 | `String` | `"输入提示"` |
+| `showErrorBox` | 是否显示错误警告弹窗（`true` 阻止无效输入，`false` 不弹窗阻止） | `boolean` | `true` |
+| `showPromptBox` | 选中单元格时是否显示输入提示框 | `boolean` | `false` |
+| `enabled` | 是否启用当前字段的数据验证规则，设为 `false` 可临时禁用 | `boolean` | `true` |
 
+## 验证范围配置（`@Sheet` / 编程式）
+
+| API | 作用 | 类型 | 默认值 |
+| :--- | :--- | :--- | :--- |
+| `@Sheet(validationStartRow)` | 数据验证起始行索引（从 `0` 开始，`-1` 表示使用默认值 `1`，即首行数据） | `int` | `-1` |
+| `@Sheet(validationEndRow)` | 数据验证结束行索引（从 `0` 开始，`-1` 表示使用默认值 `65535`） | `int` | `-1` |
+| `FastExcelPlusBuilder.validationStartRow(int)` | 编程式设置当前 Sheet 的数据验证起始行 | `int` | `-1` |
+| `FastExcelPlusBuilder.validationEndRow(int)` | 编程式设置当前 Sheet 的数据验证结束行 | `int` | `-1` |
+
+## `ValidationType` 枚举说明
+
+| 枚举值 | 作用 |
+| :--- | :--- |
+| `LIST` | 下拉列表选择（配合 `options`） |
+| `NUMBER_RANGE` | 通用数值范围限制（配合 `min` / `max`） |
+| `INTEGER` | 整数范围限制（配合 `min` / `max`） |
+| `DECIMAL` | 小数范围限制（配合 `min` / `max`） |
+| `DATE` | 日期格式校验（配合 `dateFormat`） |
+| `TIME` | 时间格式校验（配合 `dateFormat`） |
+| `TEXT_LENGTH` | 文本字符长度限制（配合 `minLength` / `maxLength`） |
+| `FORMULA` | 自定义 Excel 公式校验（配合 `formula`） |
+| `ANY` | 允许任意值，常用于搭配 `showPromptBox = true` 仅提供输入引导提示 |

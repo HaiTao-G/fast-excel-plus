@@ -1,59 +1,98 @@
-# 批注
+---
+title: 单元格批注
+outline: [2, 3]
+---
 
-为单元格添加批注说明。
+# 单元格批注
 
-## 基本使用
+`@ExcelComment` 用于为表头单元格或数据单元格添加 Excel 批注（单元格右上角显示红色小三角，鼠标悬停或常驻显示说明文本），适用于导入模板填写说明、字段口径解释、数据动态备注等场景。
+
+## 实体类配置示例
 
 ```java
 @Data
-public class CommentDTO {
-    @ExcelProperty("项目名称")
-    @ExcelComment("必填项，最多50个字符")
-    private String projectName;
+@NoArgsConstructor
+@AllArgsConstructor
+public class CommentDataDTO {
 
-    @ExcelProperty("预算")
-    @ExcelComment("单位：万元")
-    private BigDecimal budget;
+    @ExcelProperty(value = "Product ID", index = 0)
+    @ExcelComment(
+        headerComment = "Unique product identifier\nFormat: P + 4 digits",
+        author = "System Admin"
+    )
+    private String productId;
 
-    @ExcelProperty("状态")
-    @ExcelComment("可选值：进行中、已完成、已取消")
-    private String status;
+    @ExcelProperty(value = "Product Name", index = 1)
+    @ExcelComment(
+        headerComment = "Official product name\nMust be unique",
+        author = "Product Manager"
+    )
+    private String productName;
+
+    @ExcelProperty(value = "Price (USD)", index = 2)
+    @ExcelComment(
+        headerComment = "Retail price in US Dollars\nIncludes taxes",
+        author = "Finance Dept",
+        width = 4,
+        height = 3
+    )
+    private BigDecimal price;
+
+    @ExcelProperty(value = "Stock", index = 3)
+    @ExcelComment(
+        headerComment = "Current inventory\nUpdated daily",
+        dataComment = "当前库存：{value}（第 {row} 行）",
+        author = "Warehouse",
+        visible = false,
+        applyToAll = true
+    )
+    private Integer stock;
 }
 ```
 
-## 如何使用批注
-
-要在导出时启用批注，需要注册 `ExcelCommentWriteHandler` 处理器。
-
-### 1. 注解模式
-
-在 Controller 方法上标注 `@ExportExcel`，并在 `writeHandler` 属性中注册 `ExcelCommentWriteHandler`：
-
-```java
-@GetMapping("/export")
-@ExportExcel(
-    name = "项目列表",
-    sheets = @Sheet(sheetName = "项目"),
-    writeHandler = {ExcelCommentWriteHandler.class}  // ⭐ 关键：注册批注写处理器
-)
-public List<CommentDTO> exportProjects() {
-    return projectService.findAll();
-}
-```
-
-### 2. 编程式模式
-
-使用 `FastExcelPlus` 导出时，通过 `writeHandler()` 方法注册 `ExcelCommentWriteHandler`：
-
-```java
-FastExcelPlus.export(projects)
-    .dataClass(CommentDTO.class)
-    .sheetName("项目列表")
-    .writeHandler(ExcelCommentWriteHandler.class)  // ⭐ 关键：注册批注写处理器
-    .writeTo(response.getOutputStream());
-```
-
-::: tip 说明
-批注会在 Excel 中显示为红色三角标记，鼠标悬停即可查看批注内容。
+::: tip 动态占位符支持
+`dataComment` 支持以下内置占位符：
+- `{value}`：当前单元格的值
+- `{row}`：当前行号
+- `{col}`：当前列字母（如 `A`、`B`）
 :::
 
+## 导出调用方式
+
+当实体字段上标注了 `@ExcelComment` 时，`ExcelExportEngine` 会**自动检测并注册 `ExcelCommentWriteHandler`**，同时自动切换为 `inMemory(true)` 模式以支持 `XSSFSheet` 批注写入，无需手动注册处理器。
+
+### 1. 声明式注解（`@ExportExcel`）
+
+```java
+@GetMapping("/comment")
+@ExportExcel(
+    name = "商品清单-带批注",
+    sheets = @Sheet(sheetName = "商品目录")
+)
+public List<CommentDataDTO> commentExport() {
+    return productService.listComments();
+}
+```
+
+### 2. 编程式导出（`FastExcelPlus.export()`）
+
+```java
+FastExcelPlus.export(products)
+    .dataClass(CommentDataDTO.class)
+    .sheetName("商品目录")
+    .writeTo(outputStream);
+```
+
+## `@ExcelComment` 属性说明
+
+| API | 作用 | 类型 | 默认值 |
+| :--- | :--- | :--- | :--- |
+| `headerComment` | 表头单元格的批注内容；留空则不为表头添加批注 | `String` | `""` |
+| `dataComment` | 数据单元格的批注模板，支持 `{value}`、`{row}`、`{col}` 占位符；留空则不添加数据批注 | `String` | `""` |
+| `author` | 批注作者名称 | `String` | `"System"` |
+| `width` | 批注框宽度（单位：列数） | `int` | `2` |
+| `height` | 批注框高度（单位：行数） | `int` | `3` |
+| `visible` | 批注是否始终可见（`false` 仅鼠标悬停显示，`true` 常驻显示） | `boolean` | `false` |
+| `applyToAll` | 是否将 `dataComment` 应用到所有数据行；为 `false` 时仅应用于 `startRow` ~ `endRow` 范围 | `boolean` | `false` |
+| `startRow` | 数据批注起始行（从 `1` 开始，不含表头），仅在 `applyToAll = false` 时生效 | `int` | `1` |
+| `endRow` | 数据批注结束行（从 `1` 开始，不含表头），`-1` 表示至最后一行，仅在 `applyToAll = false` 时生效 | `int` | `-1` |

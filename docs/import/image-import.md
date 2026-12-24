@@ -1,65 +1,111 @@
+---
+title: 图片导入
+outline: [2, 3]
+---
+
 # 图片导入
 
-Excel 中的嵌入式图片以悬浮 Drawing 对象存储，传统流式读取框架很难将图片准确关联到具体数据行。`fast-excel-plus` 内置了 **`HybridImageReadListener` + `POIImageExtractor`** 混合读取机制，将 FastExcel 的高性能文本读取与 POI 的 Drawing 坐标范围匹配结合起来，实现开箱即用的图片导入。
+Excel 中的嵌入式图片以悬浮 Drawing 对象存储，传统流式读取框架难以将图片准确关联到具体数据行。`fast-excel-plus` 内置了 **`HybridImageReadListener` + `POIImageExtractor`** 混合读取机制，将 FastExcel 的高性能文本读取与 POI 的 Drawing 坐标范围匹配结合起来，实现开箱即用的图片导入。
 
-## 核心能力
-
-- **三种读取模式**（`ImportExcel.ImageReadMode`）：
-  - `AUTO`（默认）：优先提取 Excel 中的真实 Drawing 图片，若单元格无 Drawing 图片则自动兼容读取单元格中的 Base64 文本。
-  - `DRAWING`：强制使用 POI + FastExcel 混合模式提取真实嵌入图片。
-  - `BASE64`：仅从单元格文本读取 Base64 字符串（无需预读整个文件到内存，适合超大文件纯文本场景）。
-- **智能坐标范围匹配**：支持精确匹配左上角锚点，也支持图片略微横跨或遮挡单元格时的范围覆盖匹配。
-- **多字段类型支持**：支持 `String`（自动转为 `data:image/xxx;base64,...`）、`byte[]`（原始图片字节）以及 `List<String>`（同一单元格多张图片）。
+> 如需了解图片导出与锚点模式配置，请参阅 [图片导出](/advanced/image-export)。
 
 ## 实体类定义
 
-只需在图片字段上标注 `@ExcelImage` 即可自动触发混合图片读取：
+在图片字段上标注 `@ExcelImage` 即可自动触发混合图片读取。支持 `String`、`byte[]` 和 `List<String>` 三种字段类型：
 
 ```java
 @Data
-public class ProductImportDTO {
-    @ExcelProperty(value = "商品名称", index = 0)
+@NoArgsConstructor
+@AllArgsConstructor
+public class ProductImageDTO {
+
+    @ExcelProperty("商品ID")
+    private Long id;
+
+    @ExcelProperty("商品名称")
     private String name;
 
-    // 方式 1：接收为 Base64 字符串（带 data:image/png;base64, 前缀）
-    @ExcelProperty(value = "主图", index = 1)
-    @ExcelImage
+    @ExcelProperty("商品价格")
+    private BigDecimal price;
+
+    // 1. 单张图片（导入时读取为带 data:image/...;base64, 前缀的 Base64 字符串）
+    @ExcelProperty(value = "商品主图", converter = ImageStringConverter.class)
+    @ExcelImage(width = 120, height = 120)
     private String mainImage;
 
-    // 方式 2：接收为原始字节数组，可直接写入文件或上传 OSS
-    @ExcelProperty(value = "缩略图", index = 2)
-    @ExcelImage
-    private byte[] thumbnailBytes;
+    // 2. 单张图片（导入时直接读取为原始 byte[]，便于写入文件或上传 OSS）
+    @ExcelProperty("商品缩略图")
+    @ExcelImage(width = 80, height = 80, type = ExcelImage.ImageType.BYTES)
+    private byte[] thumbnail;
 
-    // 方式 3：同一单元格包含多张图片
-    @ExcelProperty(value = "详情图集", index = 3)
-    @ExcelImage
-    private List<String> galleryImages;
+    // 3. 同一单元格多张图片（导入时读取为 Base64 字符串列表）
+    @ExcelProperty(value = "商品图集", converter = ImageListConverter.class)
+    @ExcelImage(width = 100, height = 100)
+    private List<String> imageList;
+
+    @ExcelProperty("库存数量")
+    private Integer stock;
+
+    @ExcelProperty("商品描述")
+    private String description;
 }
 ```
 
-## 注解式导入
+## 导入调用方式
+
+### 1. 声明式注解（`@ImportExcel`）
+
+通过 `@ImportExcel(imageReadMode = ...)` 指定读取模式（默认为 `AUTO`）：
 
 ```java
-@PostMapping("/import-products")
-public ResponseEntity<?> importProducts(
-        @ImportExcel(imageReadMode = ImportExcel.ImageReadMode.AUTO)
-        List<ProductImportDTO> products) {
-    productService.saveBatch(products);
-    return ResponseEntity.ok("导入成功，共 " + products.size() + " 条");
+// 自动模式（默认优先提取 Drawing 真实图片，无 Drawing 时兼容 Base64 文本）
+@PostMapping("/import")
+public ResponseEntity<?> importWithImages(@ImportExcel List<ProductImageDTO> products) {
+    return ResponseEntity.ok(products);
+}
+
+// Drawing 模式（强制提取 Excel 内嵌真实图片）
+@PostMapping("/import/drawing")
+public ResponseEntity<?> importWithDrawingImages(
+        @ImportExcel(imageReadMode = ImportExcel.ImageReadMode.DRAWING)
+        List<ProductImageDTO> products) {
+    return ResponseEntity.ok(products);
+}
+
+// Base64 模式（仅读取单元格中的 Base64 文本，无需预读整个文件）
+@PostMapping("/import/base64")
+public ResponseEntity<?> importWithBase64Images(
+        @ImportExcel(imageReadMode = ImportExcel.ImageReadMode.BASE64)
+        List<ProductImageDTO> products) {
+    return ResponseEntity.ok(products);
 }
 ```
 
-## 编程式导入
+### 2. 编程式导入（`FastExcelPlus.read()`）
 
 ```java
-ImportResult<ProductImportDTO> result = FastExcelPlus.read(inputStream, ProductImportDTO.class)
+ImportResult<ProductImageDTO> result = FastExcelPlus.read(inputStream, ProductImageDTO.class)
     .imageReadMode(ImportExcel.ImageReadMode.AUTO)
     .doReadWithResult();
 
-List<ProductImportDTO> products = result.getData();
+List<ProductImageDTO> products = result.getData();
 ```
 
+## `@ImportExcel` 图片配置属性
+
+| API | 作用 | 类型 | 默认值 |
+| :--- | :--- | :--- | :--- |
+| `@ImportExcel(imageReadMode)` | 图片读取模式：`AUTO`（自动检测，优先提取 Drawing 真实图片并兼容 Base64 文本）、`DRAWING`（读取 Excel 真实 Drawing 嵌入图片）、`BASE64`（仅读取单元格中的 Base64 文本） | `ImportExcel.ImageReadMode` | `ImageReadMode.AUTO` |
+| `FastExcelImportBuilder.imageReadMode(...)` | 编程式设置图片读取模式（`AUTO` / `DRAWING` / `BASE64`） | `ImportExcel.ImageReadMode` | `ImageReadMode.AUTO` |
+
+## 支持的图片字段类型
+
+| API | 作用 | 类型 | 默认值 |
+| :--- | :--- | :--- | :--- |
+| 单图 Base64 字段 | 导入时自动转换为带 `data:image/xxx;base64,...` 前缀的字符串（配合 `ImageStringConverter`） | `String` | `null` |
+| 单图二进制字段 | 导入时直接填充原始图片字节数组，适合直接落盘或上传对象存储（框架自动注册 `ImageBytesConverter`） | `byte[]` | `null` |
+| 多图列表字段 | 同一单元格包含多张图片时，按顺序读取为 Base64 字符串列表（配合 `ImageListConverter`） | `List<String>` | `null` |
+
 ::: warning 内存提示
-`DRAWING` 和 `AUTO` 模式需要将上传的 Excel 文件预读为 `byte[]` 供 POI 提取 Drawing 图形，导入包含大量高清大图的 Excel 时请注意合理控制单次上传文件大小。
+`DRAWING` 和 `AUTO` 模式需要将上传的 Excel 文件预读为 `byte[]` 供 POI 提取 Drawing 图形对象，导入包含大量高清大图的 Excel 时请注意合理控制单次上传文件大小；若文件仅包含 Base64 文本，建议显式指定 `ImageReadMode.BASE64`。
 :::

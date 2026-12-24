@@ -1,38 +1,140 @@
+---
+title: 字典转换
+outline: [2, 3]
+---
+
 # 字典转换
 
-支持字典值与标签的自动转换。
+通过 `@ExcelDict` 注解与 `DictConverter` 转换器，实现数据库字典值与 Excel 显示标签之间的双向自动转换（支持单值及带分隔符的多值转换）：
 
-## 基本使用
+- **导出时**：将字典值转换为字典标签（如 `0` -> `女`，`1` -> `男`；多值 `"1,2"` -> `"男,未知"`）。
+- **导入时**：将字典标签反向转换为字典值（如 `女` -> `0`，`男` -> `1`）。
 
-```java
-@Data
-public class UserDTO {
-    @ExcelProperty("状态")
-    @ExcelDict(dictType = "user_status")
-    private Integer status;  // 数据库存储 1, 2, 3
-}
-```
+::: warning 重要提示
+字段上的 `@ExcelProperty` **必须指定** `converter = DictConverter.class`，且应用中需要提供一个实现 `DictService` 接口的 Spring Bean（框架会自动注入到 `DictConverter`）。
+:::
 
-导出时会自动将 `1` 转换为 `启用`，`2` 转换为 `禁用` 等标签文本。导入时会反向转换。
+## 1. 实现 `DictService`
 
-## 实现 DictService
-
-需要实现 `DictService` 接口来提供字典数据并注册为 Spring Bean：
+实现 `io.gitee.service.DictService` 并注册为 Spring Bean（参考 `DictServiceImpl`）：
 
 ```java
-@Component
+@Service
 public class DictServiceImpl implements DictService {
+
+    private static final Map<String, Map<String, String>> DICT_DATA = new HashMap<>();
+
+    static {
+        Map<String, String> sexDict = new HashMap<>();
+        sexDict.put("0", "女");
+        sexDict.put("1", "男");
+        sexDict.put("2", "未知");
+        DICT_DATA.put("sys_user_sex", sexDict);
+
+        Map<String, String> statusDict = new HashMap<>();
+        statusDict.put("0", "正常");
+        statusDict.put("1", "禁用");
+        statusDict.put("2", "锁定");
+        DICT_DATA.put("sys_user_status", statusDict);
+    }
+
     @Override
     public String getLabel(String dictType, String dictValue) {
-        // 根据字典类型和值获取标签
-        return dictRepository.getLabel(dictType, dictValue);
+        Map<String, String> dict = DICT_DATA.get(dictType);
+        return dict != null ? dict.get(dictValue) : dictValue;
     }
 
     @Override
     public String getValue(String dictType, String dictLabel) {
-        // 根据字典类型和标签获取值
-        return dictRepository.getValue(dictType, dictLabel);
+        Map<String, String> dict = DICT_DATA.get(dictType);
+        if (dict != null) {
+            for (Map.Entry<String, String> entry : dict.entrySet()) {
+                if (entry.getValue().equals(dictLabel)) {
+                    return entry.getKey();
+                }
+            }
+        }
+        return dictLabel;
     }
 }
 ```
 
+## 2. 实体类标注 `@ExcelDict` 与 `DictConverter`
+
+参考示例 `DictExampleDTO`：
+
+```java
+@Data
+public class DictExampleDTO {
+
+    @ExcelProperty(value = "用户ID", index = 0)
+    private Long id;
+
+    @ExcelProperty(value = "用户名", index = 1)
+    private String username;
+
+    /**
+     * 导出时: 0 -> 女, 1 -> 男, 2 -> 未知
+     * 导入时: 女 -> 0, 男 -> 1, 未知 -> 2
+     */
+    @ExcelProperty(value = "性别", index = 2, converter = DictConverter.class)
+    @ExcelDict(dictType = "sys_user_sex")
+    private String sex;
+
+    /**
+     * 导出时: 0 -> 正常, 1 -> 禁用, 2 -> 锁定
+     * 导入时: 正常 -> 0, 禁用 -> 1, 锁定 -> 2
+     */
+    @ExcelProperty(value = "状态", index = 3, converter = DictConverter.class)
+    @ExcelDict(dictType = "sys_user_status")
+    private String status;
+
+    @ExcelProperty(value = "部门", index = 4)
+    private String department;
+}
+```
+
+## 3. 导出与导入双向示例
+
+参考 `DictExampleController`：
+
+```java
+@RestController
+@RequestMapping("/api/dict")
+public class DictExampleController {
+
+    // 导出：数据库值 (0/1/2) 自动转为 Excel 标签 (女/男/未知)
+    @GetMapping("/export")
+    @ExportExcel(
+        name = "字典转换示例",
+        sheets = @Sheet(sheetName = "用户信息")
+    )
+    public List<DictExampleDTO> exportDictExample() {
+        DictExampleDTO dto = new DictExampleDTO();
+        dto.setId(1L);
+        dto.setUsername("张小花");
+        dto.setSex("0");     // Excel 中显示：女
+        dto.setStatus("0");  // Excel 中显示：正常
+        return Collections.singletonList(dto);
+    }
+
+    // 导入：Excel 标签 (女/男/未知) 自动转回数据库值 (0/1/2)
+    @PostMapping("/import")
+    public ResponseEntity<?> importDictExample(@ImportExcel List<DictExampleDTO> users) {
+        // users 中的 sex 和 status 已自动转换为 "0" / "1" / "2"
+        return ResponseEntity.ok(users);
+    }
+}
+```
+
+## `@ExcelDict` 属性说明
+
+| API | 作用 | 类型 | 默认值 |
+| :--- | :--- | :--- | :--- |
+| `dictType` | 字典类型标识（如 `sys_user_sex`、`sys_user_status`） | `String` | 必填 |
+| `separator` | 多值字典分隔符（如 `"1,2"` 与 `"男,未知"` 互转时使用的分隔符） | `String` | `","` |
+| `readConverterExp` | 读取时的转换方向标志（`true` 表示导入时将标签转为字典值，`false` 表示不反向转换） | `boolean` | `true` |
+
+::: tip 说明
+若未配置 `DictService` Bean，`DictConverter` 会记录警告日志并原样返回字段值，不会中断导入导出流程。
+:::

@@ -1,73 +1,102 @@
-# 动态文件名
+---
+title: 动态文件名
+outline: [2, 3]
+---
 
-支持使用 SpEL 表达式动态生成文件名，提供了丰富的预定义变量和自定义函数。
+# 🏷️ 动态文件名
+
+`@ExportExcel` 的 `name` 属性支持通过 **SpEL（Spring Expression Language）** 动态生成导出文件名（由 `NameSpelExpressionProcessor` 解析），内置常用时间/UUID 预定义变量和格式化、文件名清理函数。
+
+## 核心配置参数
+
+| API | 作用 | 类型 | 默认值 |
+| :--- | :--- | :--- | :--- |
+| `name` | `@ExportExcel` 属性：导出文件名（不含扩展名）。包含 `#` 符号时自动作为 SpEL 表达式求值，否则按纯静态字符串处理 | `String` | `""` |
 
 ## 方法参数访问
 
+支持直接通过 `#参数名` 访问 Controller 方法入参及对象属性：
+
 ```java
-// 简单参数
-@ExportExcel(name = "报表-#{#date}")
-public List<UserDTO> export(@RequestParam String date) { ... }
+// 结合日期函数与方法参数
+@GetMapping("/dynamic-filename")
+@ExportExcel(
+    name = "'UserList-' + #formatDate(#today, 'yyyyMMdd') + '-' + #username",
+    sheets = @Sheet(sheetName = "UserData")
+)
+public List<SensitiveUserDTO> exportWithDynamicFilename(
+    @RequestParam(defaultValue = "admin") String username,
+    @RequestParam(defaultValue = "20") int count
+) {
+    return testDataService.generateSensitiveUsers(count);
+}
 
-// 多个参数
-@ExportExcel(name = "#{#startDate}-#{#endDate}-报表")
-public List<UserDTO> export(@RequestParam String startDate, @RequestParam String endDate) { ... }
+// 使用时间戳
+@GetMapping("/dynamic-filename-timestamp")
+@ExportExcel(
+    name = "'ExportData-' + #timestamp",
+    sheets = @Sheet(sheetName = "Data")
+)
+public List<EmployeeDTO> exportWithTimestamp(@RequestParam(defaultValue = "30") int count) {
+    return testDataService.generateEmployees(count);
+}
 
-// 对象属性
-@ExportExcel(name = "#{#user.name}-#{#user.department}")
-public List<UserDTO> export(@RequestBody UserDTO user) { ... }
+// 部门参数 + 精确到秒的时间戳
+@GetMapping("/dynamic-filename-param")
+@ExportExcel(
+    name = "#department + '-Employees-' + #formatDateTime(#now, 'yyyyMMdd-HHmmss')",
+    sheets = @Sheet(sheetName = "EmployeeData")
+)
+public List<EmployeeDTO> exportWithParamFilename(
+    @RequestParam String department,
+    @RequestParam(defaultValue = "25") int count
+) {
+    List<EmployeeDTO> employees = testDataService.generateEmployees(count);
+    employees.forEach(emp -> emp.setDepartment(department));
+    return employees;
+}
 ```
 
 ## 预定义变量
 
-| 变量 | 类型 | 说明 | 示例 |
-|------|------|------|------|
-| `#now` | LocalDateTime | 当前日期时间 | `报表-#{#now}` |
-| `#today` | LocalDate | 当前日期 | `报表-#{#today}` |
-| `#timestamp` | Long | 当前时间戳（毫秒） | `报表-#{#timestamp}` |
-| `#uuid` | String | 随机 UUID | `报表-#{#uuid}` |
+`NameSpelExpressionProcessor` 在 SpEL 上下文中自动注入了以下变量：
 
-## 自定义函数
+| API | 作用 | 类型 | 默认值 |
+| :--- | :--- | :--- | :--- |
+| `#now` | 当前日期时间（`LocalDateTime.now()`） | `LocalDateTime` | 运行时自动注入 |
+| `#today` | 当前日期（`LocalDate.now()`） | `LocalDate` | 运行时自动注入 |
+| `#timestamp` | 当前毫秒时间戳（`System.currentTimeMillis()`） | `Long` | 运行时自动注入 |
+| `#uuid` | 随机 UUID 字符串（`UUID.randomUUID().toString()`） | `String` | 运行时自动注入 |
 
-| 函数 | 参数 | 说明 | 示例 |
-|------|------|------|------|
-| `#formatDate()` | LocalDate, String | 格式化日期 | `#{#formatDate(#today, 'yyyyMMdd')}` |
-| `#formatDateTime()` | LocalDateTime, String | 格式化日期时间 | `#{#formatDateTime(#now, 'yyyyMMdd_HHmmss')}` |
-| `#sanitize()` | String | 清理文件名非法字符 | `#{#sanitize(#filename)}` |
-| `#timestamp()` | - | 获取时间戳 | `#{#timestamp()}` |
+## 内置自定义函数
 
-## 条件表达式
+| API | 作用 | 类型 | 默认值 |
+| :--- | :--- | :--- | :--- |
+| `#formatDate(date, pattern)` | 将 `LocalDate` 按指定模式格式化，入参为 `null` 时返回空串 | `(LocalDate, String) -> String` | — |
+| `#formatDateTime(dateTime, pattern)` | 将 `LocalDateTime` 按指定模式格式化，入参为 `null` 时返回空串 | `(LocalDateTime, String) -> String` | — |
+| `#sanitize(filename)` | 清理文件名中的非法字符（`\ / : * ? " < > \|` 替换为 `_`），入参为 `null` 时返回空串 | `(String) -> String` | — |
 
-```java
-// 三元运算符
-@ExportExcel(name = "#{#type == 'user' ? '用户列表' : '订单列表'}")
-public List<?> export(@RequestParam String type) { ... }
+## 条件表达式与安全清理示例
 
-// Elvis 操作符
-@ExportExcel(name = "#{#name ?: '默认报表'}")
-public List<UserDTO> export(@RequestParam(required = false) String name) { ... }
-```
-
-## 完整示例
+SpEL 原生支持三元运算符、Elvis 运算符（`?:`）与静态方法调用：
 
 ```java
 @GetMapping("/export-advanced")
 @ExportExcel(
-    name = "#{#sanitize(#department)}-#{#formatDate(#today, 'yyyyMMdd')}-#{#type == 'all' ? '全部' : '部分'}",
+    name = "#sanitize(#department ?: '默认部门') + '-' + #formatDate(#today, 'yyyyMMdd') + '-' + (#type == 'all' ? '全部' : '部分')",
     sheets = @Sheet(sheetName = "数据")
 )
 public List<UserDTO> exportAdvanced(
-    @RequestParam String department,
+    @RequestParam(required = false) String department,
     @RequestParam String type
 ) {
     return userService.findByDepartmentAndType(department, type);
 }
-// 输出示例：技术部-20240115-全部.xlsx
+// 输出示例：技术部-20260408-全部.xlsx
 ```
 
 ::: warning 注意事项
-- SpEL 表达式必须包含 `#` 符号才会被解析
-- 如果表达式解析失败，会使用原始字符串作为文件名
-- 建议使用 `#sanitize()` 函数清理用户输入的文件名
+- 仅当 `name` 中包含 `#` 符号时才会触发 SpEL 解析；纯字符串直接作为文件名使用。
+- SpEL 字符串拼接需用单引号包裹字面量（如 `'UserList-' + #timestamp`）。
+- 涉及用户外部输入的参数时，强烈建议使用 `#sanitize(...)` 过滤非法路径字符。
 :::
-

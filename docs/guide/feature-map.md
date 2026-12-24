@@ -26,4 +26,7 @@ outline: [2, 3]
 | 复杂报表保留固定表头和公式 | 模板填充 | `FastExcelPlus.fill()` / `template` | [模板导出与填充](/export/template-export) |
 | 需要校验「结束日期 > 开始日期」或条件必填 | 跨字段校验 | `@FieldsCompare` / `@RequiredIf` 等 10 种规则 | [跨字段校验](/import/cross-field-validation) |
 | 导出前隐藏手机号 / 身份证 / 转换状态码 | 实体注解 | `@Desensitize` / `@ExcelDict` | [数据脱敏](/advanced/data-masking) / [字典转换](/advanced/dict-conversion) |
-| 需要水印、图表、下拉框、批注或密码保护 | 实体/全局注解 | `@ExcelWatermark` / `@ExcelChart` / `@ExcelValidation` / `@ExcelComment` / `password` | [高级增强功能](/advanced/data-validation) |
+| 一键生成带示例数据的导入模板 | 工具类 | `ExcelTemplateGenerator` | [导入模板生成](/import/template-generator) |
+| 导出自动编号 / 导入定位错误行号 | 实体注解 | `@ExcelLine` | [自动行号](/advanced/row-number) |
+| 需要水印、图表、下拉框、批注或密码保护 | 实体/全局注解 | `@ExcelWatermark` / `@ExcelChart` / `@ExcelValidation` / `@ExcelComment` / `@ExcelEncryption` | [高级特性](/advanced/data-validation) |
+| 上传预览确认入库 / 大文件异步 SSE 进度 | 企业实战 | `Preview` / `@Async` + `SseEmitter` | [导入预览](/practice/preview-import) / [异步与 SSE](/practice/async-sse-progress) |

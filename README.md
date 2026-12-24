@@ -3,43 +3,33 @@
 [![License](https://img.shields.io/badge/license-Apache%202-blue.svg)](https://www.apache.org/licenses/LICENSE-2.0)
 [![Maven Central](https://img.shields.io/maven-central/v/io.gitee.haitao1997/fast-excel-plus.svg)](https://central.sonatype.com/artifact/io.gitee.haitao1997/fast-excel-plus)
 
-基于 [FastExcel](https://github.com/apache/fesod) 的实现导入导出增强工具，通过注解即可实现 Excel 的导入导出功能。
+基于 [FastExcel](https://github.com/apache/fesod) 的企业级 Excel 导入导出增强工具，同时支持**注解声明式**与**编程式 Fluent API** 双模式，零配置兼容 **Spring Boot 2.x / 3.x** 与非 Spring 环境。
 
 ## ✨ 特性
 
-- 🚀 **简单易用**: 通过注解即可实现 Excel 导入导出
-- 📝 **功能丰富**: 支持单/多 Sheet、模板导出、数据验证等
-- 🎨 **灵活定制**: 支持自定义转换器、样式处理器
+- 🚀 **注解 + 编程式双模式**: 支持 `@ExportExcel` / `@ImportExcel` 声明式注解，也提供 `FastExcelPlus` / `FastExcelWeb` 链式编程 API，脱离 Controller 与 Spring 即可使用
+- 🌊 **编程式流式与多 Sheet 导入**: 支持 `doReadWithResult()` 校验导入、`doReadBatch()` 大文件分批流式消费防 OOM、`readSheets()` 多 Sheet 一次解析及加密文件读取
+- 🖼️ **图片导入导出增强**: 支持 URL / 本地路径 / 字节数组 / Base64 嵌入，支持跳过 HTTPS 自签名 SSL 校验、超时与重定向控制、格式自动识别及 3 种单元格锚点模式（`MOVE_DONT_RESIZE` / `MOVE_AND_RESIZE` / `DONT_MOVE_AND_RESIZE`）
+- 🔄 **Spring Boot 2.x & 3.x 双版本兼容**: 内置 `ServletBridge` 与双版本 `Validators` 自适应层，同时支持 `javax.*` 与 `jakarta.*`，无需任何字节码转换插件
+- 📝 **功能丰富**: 支持单/多 Sheet、模板导出与填充、数据验证、跨字段校验等
+- 🎨 **灵活定制**: 支持自定义转换器、样式处理器与 `WriterBuilderEnhancer` 扩展点
 - 🔄 **字典转换**: 支持字典值与标签的自动转换
 - 🔐 **数据脱敏**: 支持手机号、身份证等敏感数据脱敏
 - 🌍 **国际化支持**: Excel 表头支持国际化
-- 🔒 **数据验证**: 导入时自动进行数据校验
+- 🔒 **数据验证**: 导入时自动进行 JSR-380 / Jakarta Bean Validation 及 10 种跨字段校验
 - 📊 **空数据导出**: 支持导出只有表头的空 Excel
 - 🔀 **合并单元格**: 支持同值自动合并，支持依赖关系合并
-- 📈 **进度回调**: 支持实时监听导出进度，适用于大数据量导出
-- 🆕 **嵌套对象导出**: 支持从嵌套对象、集合、Map 中提取字段值
-- 🆕 **对象自动展开**: 自动展开嵌套对象的所有字段
-- 🆕 **List 展开**: 将 List 集合展开为多行，自动合并单元格
-- 🆕 **条件样式**: 根据单元格值自动应用不同样式（颜色、字体等）
-- 🆕 **动态表头**: 根据数据动态生成表头列，适用于自定义字段场景
-- 🆕 **嵌套对象导入**: 导入时自动创建并填充嵌套对象
-- 🆕 **List 聚合导入**: 将多行数据聚合回包含 List 的对象
-- 🆕 **数据验证**: Excel 列添加数据验证规则（下拉列表、数值范围、日期等）
-- 🆕 **多 Sheet 关联**: 主表和关联数据自动导出到不同 Sheet 并建立关联
-~~- 🆕 **Excel 公式**: 支持在导出时自动添加 Excel 公式（SUM、AVERAGE、自定义公式等）~~
-- 🆕 **冻结窗格**: 支持冻结指定行和列，方便查看大表格数据
-- 🆕 **条件格式**: 高级条件格式，支持数据条、色阶、图标集等
-- 🆕 **批注**: 为单元格添加批注说明
-- 🆕 **图片导出**: 支持将图片（URL、本地路径、字节数组）嵌入到 Excel 单元格中
-- 🆕 **Excel 加密**: 支持密码保护 Excel 文件（AES-256 加密）
-- 🆕 **水印**: 为 Excel 添加水印保护（支持自定义文本、颜色、透明度、旋转角度）
-- 🆕 **图表导出**: 在 Excel 中自动生成图表（折线图、柱状图、饼图、面积图、散点图等）
-- ⚡ **高性能**: 基于 EasyExcel 4.0.3，性能优异
-- 🔄 **版本兼容**: 同时支持 Spring Boot 2.x 和 3.x
+- 📈 **进度回调**: 支持实时监听导出/导入进度，适用于大数据量场景
+- 🧬 **嵌套与扁平化**: 支持 `@NestedProperty`、`@FlattenProperty`、`@FlattenList` 嵌套对象与列表的展开导出及聚合导入
+- 🎯 **条件样式与条件格式**: 支持条件样式（字体/背景色）及高级条件格式（数据条、色阶、图标集）
+- 🔀 **动态表头与多 Sheet 关联**: 支持根据数据动态生成表头列、主子表多 Sheet 关联与超链接跳转
+- ❄️ **冻结窗格与批注**: 支持冻结指定行列与单元格批注说明
+- 🔒 **Excel 加密、水印与图表**: 支持密码保护、自定义文字水印及自动生成折线/柱状/饼图等图表
+- ⚡ **高性能**: 基于 FastExcel 1.3.0，性能优异
 
 ## 📦 依赖要求
 
-- JDK 17+
+- JDK 11+
 - Spring Boot 2.7+ 或 3.x
 
 ## 🚀 快速开始
@@ -50,7 +40,7 @@
 <dependency>
     <groupId>io.gitee.haitao1997</groupId>
     <artifactId>fast-excel-plus</artifactId>
-    <version>2.0.0</version>
+    <version>2.2.0</version>
 </dependency>
 ```
 
@@ -105,6 +95,36 @@ public ResponseEntity<?> importUsers(@ImportExcel List<UserDTO> users) {
     userService.batchSave(users);
     return ResponseEntity.ok("导入成功");
 }
+```
+
+### 5. 编程式 API（非 Web / 动态配置 / 大文件分批）
+
+```java
+// 1) 导出到 Web 响应（自动兼容 javax.servlet 与 jakarta.servlet）
+FastExcelWeb.writeTo(
+    FastExcelPlus.export(userList)
+        .fileName("用户列表")
+        .sheetName("用户信息")
+        .dataClass(UserDTO.class)
+        .password("123456"),
+    response
+);
+
+// 2) 非 Web 场景：导出为内存流（适合 OSS 上传 / 邮件附件）或本地文件
+InputStream is = FastExcelPlus.export(userList)
+    .sheetName("用户信息")
+    .asInputStream();
+
+// 3) 大文件分批流式导入（防止全量加载 OOM）
+FastExcelPlus.read(inputStream, UserDTO.class)
+    .password("123456")
+    .doReadBatch(500, batch -> userService.batchSave(batch));
+
+// 4) 多 Sheet 一次解析导入
+FastExcelPlus.readSheets(inputStream)
+    .sheet(0, UserDTO.class, r -> userService.batchSave(r.getData()))
+    .sheet(1, OrderDTO.class, r -> orderService.batchSave(r.getData()))
+    .doRead();
 ```
 
 ## 📖 详细使用说明
@@ -601,7 +621,7 @@ public class EmployeeDTO {
 **注意事项**：
 - 合并功能需要数据按照合并字段排序，否则可能出现非预期的合并效果
 - 建议在查询数据时使用 `ORDER BY` 对需要合并的字段进行排序
-- 当前版本的合并功能基于 EasyExcel 4.0.3 实现
+- 当前版本的合并功能基于 FastExcel 1.3.0 实现
 
 #### 1.11 导出进度回调
 
@@ -1042,7 +1062,7 @@ private BigDecimal amount;
 
 ### 六、嵌套对象导出增强功能 🆕
 
-allbs-excel 提供了三种强大的注解来处理复杂的嵌套对象和列表数据导出。
+fast-excel-plus 提供了三种强大的注解来处理复杂的嵌套对象和列表数据导出。
 
 #### 6.1 功能概览
 

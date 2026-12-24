@@ -20,6 +20,7 @@ const categories = [
   { id: 'visual', label: '样式与视觉增强' },
   { id: 'security', label: '安全与转换' },
   { id: 'programmatic', label: '编程式 API' },
+  { id: 'practice', label: '企业级实战' },
 ]
 
 const features: FeatureItem[] = [
@@ -190,6 +191,15 @@ const features: FeatureItem[] = [
     keywords: ['导入', 'ImportExcel', 'jsr303', '校验', 'BindingResult', '行号'],
   },
   {
+    title: '导入模板自动生成',
+    category: 'import',
+    badge: 'ExcelTemplateGenerator',
+    icon: '📄',
+    desc: '根据实体类自动生成带下拉验证、批注与智能示例数据的标准导入模板',
+    link: '/import/template-generator',
+    keywords: ['模板生成', 'ExcelTemplateGenerator', '导入模板', '示例数据'],
+  },
+  {
     title: '10 种跨字段组合校验',
     category: 'import',
     badge: '@FieldsCompare / @RequiredIf',
@@ -334,6 +344,43 @@ const features: FeatureItem[] = [
     desc: '无缝集成 Spring MessageSource，按当前 Locale 动态翻译 Excel 表头',
     link: '/advanced/i18n',
     keywords: ['国际化', 'i18n', '多语言', '英文', 'MessageSource'],
+  },
+  {
+    title: '自动行号（导出 + 导入）',
+    category: 'security',
+    badge: '@ExcelLine',
+    icon: '🔢',
+    desc: '导出时自动填充连续行号，导入时自动回填 Excel 真实物理行号便于错误定位',
+    link: '/advanced/row-number',
+    keywords: ['行号', 'ExcelLine', '序号', '物理行号'],
+  },
+  // 企业级实战
+  {
+    title: '导入预览与确认入库',
+    category: 'practice',
+    badge: 'Preview + Confirm',
+    icon: '👁️',
+    desc: '上传 Excel 先分页预览数据与高亮错误行，用户确认后再按严格或容错模式批量入库',
+    link: '/practice/preview-import',
+    keywords: ['预览', 'preview', '确认导入', '分页预览', '容错'],
+  },
+  {
+    title: '异步导入与 SSE 实时进度',
+    category: 'practice',
+    badge: '@Async + SseEmitter',
+    icon: '⚡',
+    desc: '大文件后台异步导入任务队列管理，结合 SSE 实时向前端推送读写进度百分比',
+    link: '/practice/async-sse-progress',
+    keywords: ['异步', 'async', 'sse', '进度条', '大文件导入', '任务队列'],
+  },
+  {
+    title: '编程式内存闭环测试实践',
+    category: 'practice',
+    badge: 'ByteArrayOutputStream',
+    icon: '🧪',
+    desc: '零磁盘 IO 验证加密多 Sheet 往返、分批流式与多行嵌入图片防串图的集成测试范式',
+    link: '/practice/roundtrip-testing',
+    keywords: ['测试', 'roundtrip', '内存流', '闭环', '单元测试', 'ci'],
   },
 ]
 
