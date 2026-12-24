@@ -3,14 +3,23 @@ package io.gitee.util;
 import lombok.extern.slf4j.Slf4j;
 
 import javax.imageio.ImageIO;
+import javax.net.ssl.HttpsURLConnection;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLSocketFactory;
+import javax.net.ssl.TrustManager;
+import javax.net.ssl.X509TrustManager;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
+import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.security.SecureRandom;
+import java.security.cert.X509Certificate;
 import java.util.Base64;
 import java.util.UUID;
 
@@ -26,6 +35,102 @@ import java.util.UUID;
 @Slf4j
 public class ImageUtils {
 
+	private static final int MAX_REDIRECTS = 5;
+	private static final String DEFAULT_USER_AGENT = "Mozilla/5.0 (compatible; FastExcelPlus/2.1)";
+	private static volatile SSLSocketFactory trustAllSslSocketFactory;
+
+	/**
+	 * 从网络 URL 下载图片字节数组（支持超时控制、跨协议重定向与可选忽略 SSL 证书校验）
+	 *
+	 * @param imageUrl       图片 URL
+	 * @param ignoreSsl      是否忽略 HTTPS SSL 证书校验（仅作用于当前连接）
+	 * @param connectTimeout 连接超时（毫秒）
+	 * @param readTimeout    读取超时（毫秒）
+	 * @return 图片字节数组
+	 * @throws Exception 下载失败时抛出异常
+	 */
+	public static byte[] downloadImageBytes(String imageUrl, boolean ignoreSsl, int connectTimeout, int readTimeout)
+			throws Exception {
+		String currentUrl = imageUrl;
+		for (int redirectCount = 0; redirectCount <= MAX_REDIRECTS; redirectCount++) {
+			URL target = new URL(currentUrl);
+			HttpURLConnection conn = (HttpURLConnection) target.openConnection();
+			try {
+				conn.setInstanceFollowRedirects(false);
+				conn.setConnectTimeout(connectTimeout);
+				conn.setReadTimeout(readTimeout);
+				conn.setRequestMethod("GET");
+				conn.setRequestProperty("User-Agent", DEFAULT_USER_AGENT);
+
+				if (ignoreSsl && conn instanceof HttpsURLConnection) {
+					HttpsURLConnection httpsConn = (HttpsURLConnection) conn;
+					httpsConn.setSSLSocketFactory(getTrustAllSslSocketFactory());
+					httpsConn.setHostnameVerifier((hostname, session) -> true);
+				}
+
+				int status = conn.getResponseCode();
+				if (status == HttpURLConnection.HTTP_MOVED_PERM
+						|| status == HttpURLConnection.HTTP_MOVED_TEMP
+						|| status == HttpURLConnection.HTTP_SEE_OTHER
+						|| status == 307 || status == 308) {
+					String location = conn.getHeaderField("Location");
+					if (location == null || location.trim().isEmpty()) {
+						throw new IOException("Redirect response missing Location header for URL: " + currentUrl);
+					}
+					currentUrl = new URL(target, location).toString();
+					continue;
+				}
+
+				if (status < 200 || status >= 300) {
+					throw new IOException("HTTP " + status + " when loading image from URL: " + currentUrl);
+				}
+
+				try (InputStream is = conn.getInputStream();
+					 ByteArrayOutputStream baos = new ByteArrayOutputStream()) {
+					byte[] buffer = new byte[4096];
+					int bytesRead;
+					while ((bytesRead = is.read(buffer)) != -1) {
+						baos.write(buffer, 0, bytesRead);
+					}
+					return baos.toByteArray();
+				}
+			}
+			finally {
+				conn.disconnect();
+			}
+		}
+		throw new IOException("Too many redirects when loading image from URL: " + imageUrl);
+	}
+
+	private static SSLSocketFactory getTrustAllSslSocketFactory() throws Exception {
+		if (trustAllSslSocketFactory == null) {
+			synchronized (ImageUtils.class) {
+				if (trustAllSslSocketFactory == null) {
+					TrustManager[] trustAllCerts = new TrustManager[] {
+							new X509TrustManager() {
+								@Override
+								public void checkClientTrusted(X509Certificate[] chain, String authType) {
+								}
+
+								@Override
+								public void checkServerTrusted(X509Certificate[] chain, String authType) {
+								}
+
+								@Override
+								public X509Certificate[] getAcceptedIssuers() {
+									return new X509Certificate[0];
+								}
+							}
+					};
+					SSLContext sslContext = SSLContext.getInstance("TLS");
+					sslContext.init(null, trustAllCerts, new SecureRandom());
+					trustAllSslSocketFactory = sslContext.getSocketFactory();
+				}
+			}
+		}
+		return trustAllSslSocketFactory;
+	}
+
 	/**
 	 * 将图片URL转换为Base64字符串
 	 *
@@ -33,15 +138,19 @@ public class ImageUtils {
 	 * @return Base64字符串（带data:image/xxx;base64,前缀）
 	 */
 	public static String urlToBase64(String imageUrl) {
-		try (InputStream is = new URL(imageUrl).openStream(); ByteArrayOutputStream baos = new ByteArrayOutputStream()) {
+		return urlToBase64(imageUrl, false);
+	}
 
-			byte[] buffer = new byte[4096];
-			int bytesRead;
-			while ((bytesRead = is.read(buffer)) != -1) {
-				baos.write(buffer, 0, bytesRead);
-			}
-
-			byte[] imageBytes = baos.toByteArray();
+	/**
+	 * 将图片URL转换为Base64字符串（可选忽略 HTTPS SSL 证书校验）
+	 *
+	 * @param imageUrl  图片URL
+	 * @param ignoreSsl 是否忽略 SSL 证书校验
+	 * @return Base64字符串（带data:image/xxx;base64,前缀）
+	 */
+	public static String urlToBase64(String imageUrl, boolean ignoreSsl) {
+		try {
+			byte[] imageBytes = downloadImageBytes(imageUrl, ignoreSsl, 5000, 10000);
 			String base64 = Base64.getEncoder().encodeToString(imageBytes);
 			String format = detectImageFormat(imageBytes);
 

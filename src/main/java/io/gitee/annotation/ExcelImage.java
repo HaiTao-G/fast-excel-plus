@@ -98,6 +98,31 @@ public @interface ExcelImage {
 	ImagePosition position() default ImagePosition.CENTER;
 
 	/**
+	 * 下载 HTTPS 网络图片时是否跳过 SSL 证书校验
+	 * <p>
+	 * 适用于企业内网或测试环境使用自签名证书的对象存储（如 MinIO / 私有 OSS）地址。
+	 * 仅对当前图片下载连接生效，不会修改 JVM 全局 SSL 配置。
+	 * </p>
+	 *
+	 * @return true 表示忽略 SSL 证书与主机名校验，默认 false
+	 */
+	boolean ignoreSsl() default false;
+
+	/**
+	 * 下载网络图片时的连接超时时间（毫秒）
+	 *
+	 * @return 连接超时毫秒数，默认 5000ms
+	 */
+	int connectTimeout() default 5000;
+
+	/**
+	 * 下载网络图片时的读取超时时间（毫秒）
+	 *
+	 * @return 读取超时毫秒数，默认 10000ms
+	 */
+	int readTimeout() default 10000;
+
+	/**
 	 * 图片类型枚举
 	 */
 	enum ImageType {

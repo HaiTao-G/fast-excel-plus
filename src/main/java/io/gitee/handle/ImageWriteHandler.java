@@ -1,6 +1,7 @@
 package io.gitee.handle;
 
 import io.gitee.annotation.ExcelImage;
+import io.gitee.util.ImageUtils;
 import cn.idev.excel.annotation.ExcelProperty;
 import cn.idev.excel.metadata.Head;
 import cn.idev.excel.metadata.data.WriteCellData;
@@ -15,7 +16,6 @@ import org.apache.poi.util.Units;
 
 import java.io.*;
 import java.lang.reflect.Field;
-import java.net.URL;
 import java.util.*;
 
 /**
@@ -208,7 +208,7 @@ public class ImageWriteHandler implements CellWriteHandler, WorkbookWriteHandler
 
 		switch (type) {
 			case URL:
-				return loadImageFromUrl(valueStr);
+				return loadImageFromUrl(valueStr, excelImage);
 			case FILE:
 				return loadImageFromFile(valueStr);
 			case BASE64:
@@ -240,17 +240,13 @@ public class ImageWriteHandler implements CellWriteHandler, WorkbookWriteHandler
 	}
 
 	/**
-	 * 从URL加载图片
+	 * 从 URL 加载图片（支持连接/读取超时、跨协议重定向，以及可选跳过自签名 HTTPS 证书校验）
 	 */
-	private byte[] loadImageFromUrl(String url) throws Exception {
-		try (InputStream is = new URL(url).openStream(); ByteArrayOutputStream baos = new ByteArrayOutputStream()) {
-			byte[] buffer = new byte[4096];
-			int bytesRead;
-			while ((bytesRead = is.read(buffer)) != -1) {
-				baos.write(buffer, 0, bytesRead);
-			}
-			return baos.toByteArray();
-		}
+	private byte[] loadImageFromUrl(String url, ExcelImage excelImage) throws Exception {
+		boolean ignoreSsl = excelImage != null && excelImage.ignoreSsl();
+		int connectTimeout = (excelImage != null && excelImage.connectTimeout() > 0) ? excelImage.connectTimeout() : 5000;
+		int readTimeout = (excelImage != null && excelImage.readTimeout() > 0) ? excelImage.readTimeout() : 10000;
+		return ImageUtils.downloadImageBytes(url, ignoreSsl, connectTimeout, readTimeout);
 	}
 
 	/**
@@ -344,8 +340,8 @@ public class ImageWriteHandler implements CellWriteHandler, WorkbookWriteHandler
 	private void insertImage(Workbook workbook, Sheet sheet, Drawing<?> drawing, CreationHelper helper,
 			ImageInfo imageInfo) throws Exception {
 
-		// 添加图片到工作簿
-		int pictureIdx = workbook.addPicture(imageInfo.imageData, Workbook.PICTURE_TYPE_PNG);
+		// 根据图片字节头自动匹配 POI 图片类型（JPEG / PNG / DIB）
+		int pictureIdx = workbook.addPicture(imageInfo.imageData, resolvePoiPictureType(imageInfo.imageData));
 
 		// 计算图片位置
 		ClientAnchor anchor = helper.createClientAnchor();
@@ -406,6 +402,17 @@ public class ImageWriteHandler implements CellWriteHandler, WorkbookWriteHandler
 
 		log.trace("Inserted image at cell [{}, {}] with size {}x{}", imageInfo.rowIndex, imageInfo.columnIndex,
 				imageInfo.width, imageInfo.height);
+	}
+
+	private int resolvePoiPictureType(byte[] imageData) {
+		String format = ImageUtils.detectImageFormat(imageData);
+		if ("jpeg".equals(format) || "jpg".equals(format)) {
+			return Workbook.PICTURE_TYPE_JPEG;
+		}
+		if ("bmp".equals(format)) {
+			return Workbook.PICTURE_TYPE_DIB;
+		}
+		return Workbook.PICTURE_TYPE_PNG;
 	}
 
 	/**
