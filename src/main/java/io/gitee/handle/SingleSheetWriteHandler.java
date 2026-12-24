@@ -7,7 +7,6 @@ import io.gitee.kit.ExcelException;
 import cn.idev.excel.converters.Converter;
 import org.springframework.beans.factory.ObjectProvider;
 
-import javax.servlet.http.HttpServletResponse;
 import java.util.Collections;
 import java.util.List;
 
@@ -43,7 +42,7 @@ public class SingleSheetWriteHandler extends AbstractSheetWriteHandler {
     }
 
     @Override
-    public void write(Object obj, HttpServletResponse response, ExportExcel responseExcel) {
+    public void write(Object obj, Object response, ExportExcel responseExcel) {
         List<?> eleList = (List<?>) obj;
         exportWithEngine(Collections.singletonList(eleList), response, responseExcel);
     }

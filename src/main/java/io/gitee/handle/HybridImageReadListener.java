@@ -9,8 +9,6 @@ import cn.idev.excel.annotation.ExcelProperty;
 import cn.idev.excel.context.AnalysisContext;
 import lombok.extern.slf4j.Slf4j;
 
-import javax.validation.ConstraintViolation;
-import javax.validation.metadata.ConstraintDescriptor;
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.lang.reflect.Field;
@@ -130,49 +128,8 @@ public class HybridImageReadListener extends ListAnalysisEventListener<Object> {
             }
 
             // 进行数据验证
-            Set<ConstraintViolation<Object>> violations = Validators.validate(data);
-            if (!violations.isEmpty()) {
-                Set<FieldError> fieldErrorSet = new HashSet<>();
-                violations.forEach(violation -> {
-                    try {
-                        String propertyName = violation.getPropertyPath().toString();
-                        Field field = data.getClass().getDeclaredField(propertyName);
-                        field.setAccessible(true);
-
-                        String fieldName = Optional.ofNullable(field.getAnnotation(ExcelProperty.class))
-                                .map(anno -> anno.value()[0])
-                                .orElse(field.getName());
-
-                        String message = violation.getMessage();
-                        String errorType = extractErrorType(violation);
-                        Object fieldValue = null;
-
-                        try {
-                            fieldValue = field.get(data);
-                        } catch (Exception ignored) {
-                        }
-
-                        String fullMessage;
-                        if (message != null && (message.contains(fieldName) || message.startsWith(fieldName))) {
-                            fullMessage = message;
-                        } else {
-                            fullMessage = "【" + fieldName + "】" + message;
-                        }
-
-                        FieldError fieldError = FieldError.builder()
-                                .fieldName(fieldName)
-                                .propertyName(propertyName)
-                                .errorType(errorType)
-                                .message(message)
-                                .fullMessage(fullMessage)
-                                .fieldValue(fieldValue)
-                                .build();
-
-                        fieldErrorSet.add(fieldError);
-                    } catch (Exception e) {
-                        log.error("字段解析错误: {}", e.getMessage(), e);
-                    }
-                });
+            Set<FieldError> fieldErrorSet = Validators.validateToFieldErrors(data);
+            if (!fieldErrorSet.isEmpty()) {
                 errorMessageList.add(new ErrorMessage(lineNum, fieldErrorSet));
             } else {
                 // 设置行号
@@ -455,16 +412,5 @@ public class HybridImageReadListener extends ListAnalysisEventListener<Object> {
     @Override
     public List<ErrorMessage> getErrors() {
         return errorMessageList;
-    }
-
-    private String extractErrorType(ConstraintViolation<?> violation) {
-        try {
-            ConstraintDescriptor<?> descriptor = violation.getConstraintDescriptor();
-            Class<?> annotationType = descriptor.getAnnotation().annotationType();
-            return annotationType.getSimpleName();
-        } catch (Exception e) {
-            log.debug("无法提取错误类型: {}", e.getMessage());
-            return "Unknown";
-        }
     }
 }

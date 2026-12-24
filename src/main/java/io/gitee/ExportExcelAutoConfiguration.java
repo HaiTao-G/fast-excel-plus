@@ -7,10 +7,12 @@ import io.gitee.config.DictServiceConfiguration;
 import io.gitee.config.ExcelConfigProperties;
 import io.gitee.processor.NameProcessor;
 import io.gitee.processor.NameSpelExpressionProcessor;
+import org.springframework.beans.factory.InitializingBean;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
@@ -18,7 +20,6 @@ import org.springframework.web.method.support.HandlerMethodArgumentResolver;
 import org.springframework.web.method.support.HandlerMethodReturnValueHandler;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerAdapter;
 
-import javax.annotation.PostConstruct;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -30,9 +31,10 @@ import java.util.List;
  * @since 2021/3/29 16:03
  */
 @AutoConfiguration
+@ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 @Import({ExcelHandlerConfiguration.class, DictServiceConfiguration.class})
 @EnableConfigurationProperties(ExcelConfigProperties.class)
-public class ExportExcelAutoConfiguration implements SmartInitializingSingleton {
+public class ExportExcelAutoConfiguration implements InitializingBean, SmartInitializingSingleton {
 
     private final RequestMappingHandlerAdapter requestMappingHandlerAdapter;
 
@@ -71,10 +73,14 @@ public class ExportExcelAutoConfiguration implements SmartInitializingSingleton 
         return new DynamicNameAspect(nameProcessor);
     }
 
+    @Override
+    public void afterPropertiesSet() {
+        setReturnValueHandlers();
+    }
+
     /**
      * 追加 Excel返回值处理器 到 springmvc 中
      */
-    @PostConstruct
     public void setReturnValueHandlers() {
         List<HandlerMethodReturnValueHandler> returnValueHandlers = requestMappingHandlerAdapter
                 .getReturnValueHandlers();

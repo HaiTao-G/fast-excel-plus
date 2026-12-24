@@ -3,8 +3,6 @@ package io.gitee.handle;
 
 import io.gitee.annotation.ExportExcel;
 
-import javax.servlet.http.HttpServletResponse;
-
 /**
  * 功能:
  *
@@ -36,14 +34,14 @@ public interface SheetWriteHandler {
      * @param response      输出对象
      * @param responseExcel 注解
      */
-    void export(Object o, HttpServletResponse response, ExportExcel responseExcel);
+    void export(Object o, Object response, ExportExcel responseExcel);
 
     /**
      * 写成对象
      *
      * @param o             obj
-     * @param response      输出对象
+     * @param response      输出对象 (HttpServletResponse)
      * @param responseExcel 注解
      */
-    void write(Object o, HttpServletResponse response, ExportExcel responseExcel);
+    void write(Object o, Object response, ExportExcel responseExcel);
 }

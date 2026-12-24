@@ -13,7 +13,6 @@ import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.method.support.HandlerMethodReturnValueHandler;
 import org.springframework.web.method.support.ModelAndViewContainer;
 
-import javax.servlet.http.HttpServletResponse;
 import java.util.List;
 
 /**
@@ -58,7 +57,7 @@ public class ExportExcelReturnValueHandler implements HandlerMethodReturnValueHa
     public void handleReturnValue(Object o, MethodParameter parameter, ModelAndViewContainer mavContainer,
                                   NativeWebRequest nativeWebRequest) {
         /* check */
-        HttpServletResponse response = nativeWebRequest.getNativeResponse(HttpServletResponse.class);
+        Object response = nativeWebRequest.getNativeResponse();
         Assert.state(response != null, "No HttpServletResponse");
         ExportExcel responseExcel = parameter.getMethodAnnotation(ExportExcel.class);
         Assert.state(responseExcel != null, "No @ResponseExcel");

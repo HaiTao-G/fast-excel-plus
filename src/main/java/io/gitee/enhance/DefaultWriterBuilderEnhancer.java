@@ -5,8 +5,6 @@ import io.gitee.head.HeadGenerator;
 import cn.idev.excel.write.builder.ExcelWriterBuilder;
 import cn.idev.excel.write.builder.ExcelWriterSheetBuilder;
 
-import javax.servlet.http.HttpServletResponse;
-
 /**
  * @author Hccake 2020/12/18
  * @version 1.0
@@ -23,7 +21,7 @@ public class DefaultWriterBuilderEnhancer implements WriterBuilderEnhancer {
      * @return ExcelWriterBuilder
      */
     @Override
-    public ExcelWriterBuilder enhanceExcel(ExcelWriterBuilder writerBuilder, HttpServletResponse response,
+    public ExcelWriterBuilder enhanceExcel(ExcelWriterBuilder writerBuilder, Object response,
                                            ExportExcel responseExcel, String templatePath) {
         // doNothing
         return writerBuilder;

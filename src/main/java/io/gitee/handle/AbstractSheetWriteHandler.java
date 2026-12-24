@@ -10,6 +10,7 @@ import io.gitee.config.ExcelConfigProperties;
 import io.gitee.enhance.WriterBuilderEnhancer;
 import io.gitee.head.I18nHeaderCellWriteHandler;
 import io.gitee.kit.ExcelException;
+import io.gitee.kit.ServletBridge;
 import io.gitee.listener.ExportProgressListener;
 import io.gitee.programmatic.ExcelExportEngine;
 import io.gitee.programmatic.ExportConfig;
@@ -31,7 +32,6 @@ import org.springframework.http.MediaTypeFactory;
 import org.springframework.web.context.request.RequestAttributes;
 import org.springframework.web.context.request.RequestContextHolder;
 
-import javax.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.io.UnsupportedEncodingException;
 import java.net.URLEncoder;
@@ -81,21 +81,23 @@ public abstract class AbstractSheetWriteHandler implements SheetWriteHandler, Ap
 
     @Override
     @SneakyThrows(UnsupportedEncodingException.class)
-    public void export(Object o, HttpServletResponse response, ExportExcel responseExcel) {
+    public void export(Object o, Object response, ExportExcel responseExcel) {
         check(responseExcel);
         RequestAttributes requestAttributes = RequestContextHolder.getRequestAttributes();
-        String name = (String) Objects.requireNonNull(requestAttributes).getAttribute(DynamicNameAspect.EXCEL_NAME_KEY,
-                RequestAttributes.SCOPE_REQUEST);
-        if (name == null) {
-            name = UUID.randomUUID().toString();
+        String name = requestAttributes != null
+                ? (String) requestAttributes.getAttribute(DynamicNameAspect.EXCEL_NAME_KEY, RequestAttributes.SCOPE_REQUEST)
+                : null;
+        if (name == null || name.isEmpty()) {
+            name = !responseExcel.name().isEmpty() ? responseExcel.name() : UUID.randomUUID().toString();
         }
-        String fileName = String.format("%s%s", URLEncoder.encode(name, "UTF-8"), responseExcel.suffix().getValue());
+        String fileName = String.format("%s%s", URLEncoder.encode(name, "UTF-8").replaceAll("\\+", "%20"),
+                responseExcel.suffix().getValue());
         String contentType = MediaTypeFactory.getMediaType(fileName).map(MediaType::toString)
                 .orElse("application/vnd.ms-excel");
-        response.setContentType(contentType);
-        response.setCharacterEncoding("utf-8");
-        response.setHeader(HttpHeaders.CONTENT_DISPOSITION, "attachment;filename*=utf-8''" + fileName);
-        response.setHeader(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS, HttpHeaders.CONTENT_DISPOSITION);
+        ServletBridge.setContentType(response, contentType);
+        ServletBridge.setCharacterEncoding(response, "utf-8");
+        ServletBridge.setHeader(response, HttpHeaders.CONTENT_DISPOSITION, "attachment;filename*=utf-8''" + fileName);
+        ServletBridge.setHeader(response, HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS, HttpHeaders.CONTENT_DISPOSITION);
         write(o, response, responseExcel);
     }
 
@@ -103,11 +105,11 @@ public abstract class AbstractSheetWriteHandler implements SheetWriteHandler, Ap
      * 统一委托给 {@link ExcelExportEngine} 执行导出，消除注解模式与编程式模式的重复逻辑
      *
      * @param sheetDataList 每个 Sheet 对应的数据列表
-     * @param response      HttpServletResponse
+     * @param response      HttpServletResponse (javax.servlet 或 jakarta.servlet)
      * @param responseExcel @ExportExcel 注解
      */
     @SneakyThrows(IOException.class)
-    protected void exportWithEngine(List<List<?>> sheetDataList, HttpServletResponse response, ExportExcel responseExcel) {
+    protected void exportWithEngine(List<List<?>> sheetDataList, Object response, ExportExcel responseExcel) {
         ExportConfig config = ExportConfig.fromAnnotation(responseExcel);
         Sheet[] sheets = responseExcel.sheets();
         for (int i = 0; i < sheets.length; i++) {
@@ -138,7 +140,7 @@ public abstract class AbstractSheetWriteHandler implements SheetWriteHandler, Ap
         config.setWriterBuilderCustomizer(builder ->
                 excelWriterBuilderEnhance.enhanceExcel(builder, response, responseExcel, templatePath));
 
-        resolveEngine().export(config, response.getOutputStream());
+        resolveEngine().export(config, ServletBridge.getOutputStream(response));
     }
 
     private ExcelExportEngine resolveEngine() {

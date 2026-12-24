@@ -4,9 +4,6 @@ import io.gitee.annotation.ExportExcel;
 import io.gitee.head.HeadGenerator;
 import cn.idev.excel.write.builder.ExcelWriterBuilder;
 import cn.idev.excel.write.builder.ExcelWriterSheetBuilder;
-
-import javax.servlet.http.HttpServletResponse;
-
 import io.gitee.programmatic.ExportConfig;
 
 /**
@@ -21,12 +18,12 @@ public interface WriterBuilderEnhancer {
      * ExcelWriterBuilder 增强
      *
      * @param writerBuilder ExcelWriterBuilder
-     * @param response      HttpServletResponse
+     * @param response      HttpServletResponse (javax.servlet 或 jakarta.servlet)
      * @param responseExcel ResponseExcel
      * @param templatePath  模板地址
      * @return ExcelWriterBuilder
      */
-    ExcelWriterBuilder enhanceExcel(ExcelWriterBuilder writerBuilder, HttpServletResponse response,
+    ExcelWriterBuilder enhanceExcel(ExcelWriterBuilder writerBuilder, Object response,
                                     ExportExcel responseExcel, String templatePath);
 
     /**

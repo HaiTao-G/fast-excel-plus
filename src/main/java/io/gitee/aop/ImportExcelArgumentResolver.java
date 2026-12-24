@@ -2,6 +2,7 @@ package io.gitee.aop;
 
 import io.gitee.annotation.ImportExcel;
 import io.gitee.annotation.ImportProgress;
+import io.gitee.kit.ServletBridge;
 import io.gitee.listener.ImportProgressListener;
 import io.gitee.programmatic.ExcelImportEngine;
 import io.gitee.programmatic.FastExcelPlus;
@@ -21,12 +22,12 @@ import org.springframework.validation.BindingResult;
 import org.springframework.web.bind.WebDataBinder;
 import org.springframework.web.bind.support.WebDataBinderFactory;
 import org.springframework.web.context.request.NativeWebRequest;
+import org.springframework.web.context.request.RequestAttributes;
 import org.springframework.web.method.support.HandlerMethodArgumentResolver;
 import org.springframework.web.method.support.ModelAndViewContainer;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.multipart.MultipartRequest;
 
-import javax.servlet.http.HttpServletRequest;
 import java.io.InputStream;
 import java.util.List;
 
@@ -68,16 +69,16 @@ public class ImportExcelArgumentResolver implements HandlerMethodArgumentResolve
         Class<?> excelModelClass = ResolvableType.forMethodParameter(parameter).getGeneric(0).resolve();
         assert excelModelClass != null;
 
-        HttpServletRequest request = webRequest.getNativeRequest(HttpServletRequest.class);
-        assert request != null;
-
+        MultipartRequest multipartRequest = webRequest.getNativeRequest(MultipartRequest.class);
         InputStream inputStream;
-        if (request instanceof MultipartRequest) {
-            MultipartFile file = ((MultipartRequest) request).getFile(importExcel.fileName());
+        if (multipartRequest != null) {
+            MultipartFile file = multipartRequest.getFile(importExcel.fileName());
             assert file != null;
             inputStream = file.getInputStream();
         } else {
-            inputStream = request.getInputStream();
+            Object rawRequest = webRequest.getNativeRequest();
+            assert rawRequest != null;
+            inputStream = ServletBridge.getInputStream(rawRequest);
         }
 
         ImportConfig config = new ImportConfig()
@@ -106,7 +107,7 @@ public class ImportExcelArgumentResolver implements HandlerMethodArgumentResolve
 
         // 将错误信息放入 request attribute，方便控制器获取
         if (result.hasErrors()) {
-            request.setAttribute("excelErrors", result.getErrors());
+            webRequest.setAttribute("excelErrors", result.getErrors(), RequestAttributes.SCOPE_REQUEST);
             log.debug("Excel导入发现{}个错误行", result.getErrorCount());
         }
 

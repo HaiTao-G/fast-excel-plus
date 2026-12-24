@@ -3,10 +3,9 @@ package io.gitee.config;
 import io.gitee.convert.DictConverter;
 import io.gitee.service.DictService;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.InitializingBean;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Configuration;
-
-import javax.annotation.PostConstruct;
 
 /**
  * 字典服务配置类
@@ -19,12 +18,16 @@ import javax.annotation.PostConstruct;
  */
 @Slf4j
 @Configuration
-public class DictServiceConfiguration {
+public class DictServiceConfiguration implements InitializingBean {
 
     @Autowired(required = false)
     private DictService dictService;
 
-    @PostConstruct
+    @Override
+    public void afterPropertiesSet() {
+        init();
+    }
+
     public void init() {
         if (dictService != null) {
             DictConverter.setDictService(dictService);

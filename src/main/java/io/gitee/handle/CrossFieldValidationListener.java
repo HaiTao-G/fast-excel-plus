@@ -4,15 +4,11 @@ import io.gitee.annotation.ExcelLine;
 import io.gitee.kit.Validators;
 import io.gitee.validation.CrossFieldValidators;
 import io.gitee.validation.CrossFieldValidators.UniqueValidator;
-import io.gitee.validation.cache.FieldAccessorCache;
 import io.gitee.vo.ErrorMessage;
 import io.gitee.vo.FieldError;
-import cn.idev.excel.annotation.ExcelProperty;
 import cn.idev.excel.context.AnalysisContext;
 import lombok.extern.slf4j.Slf4j;
 
-import javax.validation.ConstraintViolation;
-import javax.validation.metadata.ConstraintDescriptor;
 import java.lang.reflect.Field;
 import java.util.*;
 
@@ -73,17 +69,8 @@ public class CrossFieldValidationListener extends ListAnalysisEventListener<Obje
 
         Set<FieldError> fieldErrorSet = new HashSet<>();
 
-        // 1. 单字段 JSR-380 校验
-        Set<ConstraintViolation<Object>> violations = Validators.validate(o);
-        if (!violations.isEmpty()) {
-            violations.forEach(violation -> {
-                try {
-                    fieldErrorSet.add(buildFieldError(o, violation));
-                } catch (Exception e) {
-                    log.error("字段解析错误: {}", e.getMessage(), e);
-                }
-            });
-        }
+        // 1. 单字段 JSR-380 / Jakarta 校验
+        fieldErrorSet.addAll(Validators.validateToFieldErrors(o));
 
         // 2. 跨字段校验（新增）
         if (enableCrossValidation) {
@@ -108,63 +95,6 @@ public class CrossFieldValidationListener extends ListAnalysisEventListener<Obje
     }
 
     /**
-     * 构建字段错误信息
-     */
-    private FieldError buildFieldError(Object o, ConstraintViolation<Object> violation) {
-        String propertyName = violation.getPropertyPath().toString();
-        // 使用 FieldAccessorCache 获取字段，支持父类字段遍历
-        Field field = FieldAccessorCache.getField(o.getClass(), propertyName);
-
-        if (field == null) {
-            // 无法获取字段信息时使用属性名作为字段名
-            return FieldError.builder()
-                    .fieldName(propertyName)
-                    .propertyName(propertyName)
-                    .errorType(extractErrorType(violation))
-                    .message(violation.getMessage())
-                    .fullMessage("【" + propertyName + "】" + violation.getMessage())
-                    .build();
-        }
-
-        field.setAccessible(true);
-
-        // 获取字段名称（Excel 列名）
-        String fieldName = Optional.ofNullable(field.getAnnotation(ExcelProperty.class))
-                .map(anno -> anno.value()[0])
-                .orElse(field.getName());
-
-        // 获取错误消息
-        String message = violation.getMessage();
-
-        // 获取错误类型
-        String errorType = extractErrorType(violation);
-
-        // 获取字段值
-        Object fieldValue = null;
-        try {
-            fieldValue = field.get(o);
-        } catch (Exception ignored) {
-        }
-
-        // 智能拼接完整错误消息
-        String fullMessage;
-        if (message != null && (message.contains(fieldName) || message.startsWith(fieldName))) {
-            fullMessage = message;
-        } else {
-            fullMessage = "【" + fieldName + "】" + message;
-        }
-
-        return FieldError.builder()
-                .fieldName(fieldName)
-                .propertyName(propertyName)
-                .errorType(errorType)
-                .message(message)
-                .fullMessage(fullMessage)
-                .fieldValue(fieldValue)
-                .build();
-    }
-
-    /**
      * 设置行号
      */
     private void setLineNumber(Object o) {
@@ -178,20 +108,6 @@ public class CrossFieldValidationListener extends ListAnalysisEventListener<Obje
                     log.error("设置行号失败: {}", e.getMessage(), e);
                 }
             }
-        }
-    }
-
-    /**
-     * 从约束违反对象中提取错误类型
-     */
-    private String extractErrorType(ConstraintViolation<?> violation) {
-        try {
-            ConstraintDescriptor<?> descriptor = violation.getConstraintDescriptor();
-            Class<?> annotationType = descriptor.getAnnotation().annotationType();
-            return annotationType.getSimpleName();
-        } catch (Exception e) {
-            log.debug("无法提取错误类型: {}", e.getMessage());
-            return "Unknown";
         }
     }
 
