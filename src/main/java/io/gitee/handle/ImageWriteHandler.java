@@ -11,6 +11,7 @@ import cn.idev.excel.write.metadata.holder.WriteSheetHolder;
 import cn.idev.excel.write.metadata.holder.WriteTableHolder;
 import cn.idev.excel.write.metadata.holder.WriteWorkbookHolder;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.poi.hssf.usermodel.HSSFClientAnchor;
 import org.apache.poi.ss.usermodel.*;
 import org.apache.poi.util.Units;
 
@@ -130,7 +131,8 @@ public class ImageWriteHandler implements CellWriteHandler, WorkbookWriteHandler
 				for (int i = 0; i < imageDataList.size(); i++) {
 					byte[] imageData = imageDataList.get(i);
 					ImageInfo info = new ImageInfo(sheetName, rowIndex, columnIndex, imageData,
-							imageInfo.excelImage.width(), imageInfo.excelImage.height(), i, imageDataList.size());
+							imageInfo.excelImage.width(), imageInfo.excelImage.height(),
+							imageInfo.excelImage.anchorType(), i, imageDataList.size());
 					pendingImages.computeIfAbsent(sheetName, k -> new ArrayList<>()).add(info);
 				}
 
@@ -340,68 +342,95 @@ public class ImageWriteHandler implements CellWriteHandler, WorkbookWriteHandler
 	private void insertImage(Workbook workbook, Sheet sheet, Drawing<?> drawing, CreationHelper helper,
 			ImageInfo imageInfo) throws Exception {
 
-		// 根据图片字节头自动匹配 POI 图片类型（JPEG / PNG / DIB）
-		int pictureIdx = workbook.addPicture(imageInfo.imageData, resolvePoiPictureType(imageInfo.imageData));
+		int paddingPx = 4;
+		int spacingPx = 5;
 
-		// 计算图片位置
-		ClientAnchor anchor = helper.createClientAnchor();
-
-		// 设置图片位置：从指定单元格开始
-		anchor.setCol1(imageInfo.columnIndex);
-		anchor.setRow1(imageInfo.rowIndex);
-
-		// 如果一个单元格有多张图片，需要调整位置
-		int offsetX = 0;
-		int offsetY = 0;
-
-		if (imageInfo.totalImages > 1) {
-			// 水平排列多张图片
-			offsetX = imageInfo.imageIndex * (imageInfo.width + 5); // 5像素间距
-		}
-
-		// 设置图片的起始位置偏移（以EMU为单位，1像素 ≈ 9525 EMU）
-		anchor.setDx1(offsetX * Units.EMU_PER_PIXEL);
-		anchor.setDy1(offsetY * Units.EMU_PER_PIXEL);
-
-		// 设置图片的结束位置
-		anchor.setCol2(imageInfo.columnIndex + 1);
-		anchor.setRow2(imageInfo.rowIndex + 1);
-		anchor.setDx2((offsetX + imageInfo.width) * Units.EMU_PER_PIXEL);
-		anchor.setDy2(imageInfo.height * Units.EMU_PER_PIXEL);
-
-		// 设置 anchor 类型为 DONT_MOVE_AND_RESIZE，确保图片不会随单元格大小变化而变形
-		// 这可以防止图片被压缩或拉伸
-		anchor.setAnchorType(ClientAnchor.AnchorType.DONT_MOVE_AND_RESIZE);
-
-		// 创建图片
-		Picture picture = drawing.createPicture(anchor, pictureIdx);
-
-		// 调整行高以适应图片（确保行高足够显示图片）
+		// 1. 先调整目标行高与列宽，确保当前单元格足以容纳图片（含内边距）
 		Row row = sheet.getRow(imageInfo.rowIndex);
 		if (row != null) {
 			// 将像素转换为行高单位（1行高单位 = 1/20磅，1磅 ≈ 1.33像素）
-			// 添加一些额外空间（+10）以避免图片被压缩
-			short requiredHeight = (short) (((imageInfo.height + 10) * 20) / 1.33);
+			short requiredHeight = (short) (((imageInfo.height + paddingPx * 2 + 2) * 20) / 1.33);
 			if (row.getHeight() < requiredHeight) {
 				row.setHeight(requiredHeight);
 			}
 		}
 
-		// 调整列宽以适应图片
 		int totalWidth = imageInfo.totalImages > 1
-				? (imageInfo.width + 5) * imageInfo.totalImages
+				? imageInfo.width * imageInfo.totalImages + spacingPx * (imageInfo.totalImages - 1)
 				: imageInfo.width;
-
-		// 列宽单位：1个单位 = 1/256个字符宽度
-		// 添加额外空间（+15）以确保图片完全显示
 		int currentWidth = sheet.getColumnWidth(imageInfo.columnIndex);
-		int newWidth = ((totalWidth + 15) * 256) / 7; // 假设字符宽度约为7像素
+		int newWidth = ((totalWidth + paddingPx * 2 + 7) * 256) / 7; // 假设字符宽度约为7像素
 		if (currentWidth < newWidth) {
 			sheet.setColumnWidth(imageInfo.columnIndex, newWidth);
 		}
 
-		log.trace("Inserted image at cell [{}, {}] with size {}x{}", imageInfo.rowIndex, imageInfo.columnIndex,
-				imageInfo.width, imageInfo.height);
+		// 2. 根据图片字节头自动匹配 POI 图片类型（JPEG / PNG / DIB）
+		int pictureIdx = workbook.addPicture(imageInfo.imageData, resolvePoiPictureType(imageInfo.imageData));
+
+		// 3. 计算图片位置与锚点类型
+		ClientAnchor anchor = helper.createClientAnchor();
+		anchor.setAnchorType(resolvePoiAnchorType(imageInfo.anchorType));
+
+		int offsetX = imageInfo.totalImages > 1
+				? imageInfo.imageIndex * (imageInfo.width + spacingPx)
+				: 0;
+
+		if (anchor instanceof HSSFClientAnchor) {
+			// .xls (HSSF) 锚点偏移采用单元格比例坐标系（dx: 0~1023, dy: 0~255）
+			anchor.setCol1(imageInfo.columnIndex);
+			anchor.setRow1(imageInfo.rowIndex);
+			anchor.setDx1(20);
+			anchor.setDy1(10);
+			anchor.setCol2(imageInfo.columnIndex + 1);
+			anchor.setRow2(imageInfo.rowIndex + 1);
+			anchor.setDx2(0);
+			anchor.setDy2(0);
+		}
+		else if (imageInfo.anchorType == ExcelImage.AnchorType.MOVE_AND_RESIZE && imageInfo.totalImages == 1) {
+			// 随单元格移动且同步缩放：右下角锚定到当前单元格右下边界（即 col+1, row+1 的 0 偏移顶点）
+			anchor.setCol1(imageInfo.columnIndex);
+			anchor.setRow1(imageInfo.rowIndex);
+			anchor.setDx1(paddingPx * Units.EMU_PER_PIXEL);
+			anchor.setDy1(paddingPx * Units.EMU_PER_PIXEL);
+			anchor.setCol2(imageInfo.columnIndex + 1);
+			anchor.setRow2(imageInfo.rowIndex + 1);
+			anchor.setDx2(0);
+			anchor.setDy2(0);
+		}
+		else {
+			// MOVE_DONT_RESIZE（默认：随单元格移动但保持固定像素大小不变形）或 DONT_MOVE_AND_RESIZE 或单格多图：
+			// 起点与终点严格落在当前单元格内部，初始宽高精确等于 width x height 像素，不跨行不跨列
+			int startXPx = paddingPx + offsetX;
+			int startYPx = paddingPx;
+			anchor.setCol1(imageInfo.columnIndex);
+			anchor.setRow1(imageInfo.rowIndex);
+			anchor.setDx1(startXPx * Units.EMU_PER_PIXEL);
+			anchor.setDy1(startYPx * Units.EMU_PER_PIXEL);
+			anchor.setCol2(imageInfo.columnIndex);
+			anchor.setRow2(imageInfo.rowIndex);
+			anchor.setDx2((startXPx + imageInfo.width) * Units.EMU_PER_PIXEL);
+			anchor.setDy2((startYPx + imageInfo.height) * Units.EMU_PER_PIXEL);
+		}
+
+		drawing.createPicture(anchor, pictureIdx);
+
+		log.trace("Inserted image at cell [{}, {}] with size {}x{}, anchorType={}",
+				imageInfo.rowIndex, imageInfo.columnIndex, imageInfo.width, imageInfo.height, imageInfo.anchorType);
+	}
+
+	private ClientAnchor.AnchorType resolvePoiAnchorType(ExcelImage.AnchorType anchorType) {
+		if (anchorType == null) {
+			return ClientAnchor.AnchorType.MOVE_DONT_RESIZE;
+		}
+		switch (anchorType) {
+			case MOVE_AND_RESIZE:
+				return ClientAnchor.AnchorType.MOVE_AND_RESIZE;
+			case DONT_MOVE_AND_RESIZE:
+				return ClientAnchor.AnchorType.DONT_MOVE_AND_RESIZE;
+			case MOVE_DONT_RESIZE:
+			default:
+				return ClientAnchor.AnchorType.MOVE_DONT_RESIZE;
+		}
 	}
 
 	private int resolvePoiPictureType(byte[] imageData) {
@@ -448,18 +477,21 @@ public class ImageWriteHandler implements CellWriteHandler, WorkbookWriteHandler
 
 		private final int height;
 
+		private final ExcelImage.AnchorType anchorType;
+
 		private final int imageIndex; // 在同一单元格中的索引（从0开始）
 
 		private final int totalImages; // 同一单元格中的总图片数
 
 		public ImageInfo(String sheetName, int rowIndex, int columnIndex, byte[] imageData, int width, int height,
-				int imageIndex, int totalImages) {
+				ExcelImage.AnchorType anchorType, int imageIndex, int totalImages) {
 			this.sheetName = sheetName;
 			this.rowIndex = rowIndex;
 			this.columnIndex = columnIndex;
 			this.imageData = imageData;
 			this.width = width;
 			this.height = height;
+			this.anchorType = anchorType != null ? anchorType : ExcelImage.AnchorType.MOVE_DONT_RESIZE;
 			this.imageIndex = imageIndex;
 			this.totalImages = totalImages;
 		}

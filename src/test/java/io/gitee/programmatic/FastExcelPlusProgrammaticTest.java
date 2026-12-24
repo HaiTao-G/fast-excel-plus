@@ -504,4 +504,57 @@ class FastExcelPlusProgrammaticTest {
         assertEquals(1, result.getErrorCount());
         assertEquals("合法用户", result.getData().get(0).getName());
     }
+
+    @Data
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class ImageAnchorRow {
+        @ExcelProperty(value = "默认锚点图", index = 0, converter = io.gitee.convert.ImageStringConverter.class)
+        @io.gitee.annotation.ExcelImage(width = 80, height = 60)
+        private String defaultImg;
+
+        @ExcelProperty(value = "跟随缩放图", index = 1, converter = io.gitee.convert.ImageStringConverter.class)
+        @io.gitee.annotation.ExcelImage(width = 80, height = 60, anchorType = io.gitee.annotation.ExcelImage.AnchorType.MOVE_AND_RESIZE)
+        private String resizeImg;
+    }
+
+    @Test
+    void testImageAnchorTypesDefaultAndResize() throws Exception {
+        java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(8, 8, java.awt.image.BufferedImage.TYPE_INT_RGB);
+        ByteArrayOutputStream imgBos = new ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(img, "png", imgBos);
+        String dataUri = "data:image/png;base64," + java.util.Base64.getEncoder().encodeToString(imgBos.toByteArray());
+
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        FastExcelPlus.export(Collections.singletonList(new ImageAnchorRow(dataUri, dataUri)))
+                .sheetName("图片锚点")
+                .dataClass(ImageAnchorRow.class)
+                .writeTo(bos);
+
+        try (XSSFWorkbook wb = new XSSFWorkbook(new ByteArrayInputStream(bos.toByteArray()))) {
+            XSSFSheet sheet = wb.getSheet("图片锚点");
+            assertNotNull(sheet.getDrawingPatriarch());
+            org.openxmlformats.schemas.drawingml.x2006.spreadsheetDrawing.CTDrawing ctDrawing =
+                    sheet.getDrawingPatriarch().getCTDrawing();
+            assertEquals(2, ctDrawing.sizeOfTwoCellAnchorArray());
+
+            // 默认 MOVE_DONT_RESIZE -> editAs="oneCell"，起止均在当前单元格内
+            org.openxmlformats.schemas.drawingml.x2006.spreadsheetDrawing.CTTwoCellAnchor a0 =
+                    ctDrawing.getTwoCellAnchorArray(0);
+            assertEquals(org.openxmlformats.schemas.drawingml.x2006.spreadsheetDrawing.STEditAs.ONE_CELL, a0.getEditAs());
+            assertEquals(0, a0.getFrom().getCol());
+            assertEquals(0, a0.getTo().getCol());
+            assertEquals(1, a0.getFrom().getRow());
+            assertEquals(1, a0.getTo().getRow());
+
+            // MOVE_AND_RESIZE -> editAs="twoCell"，右下角锚定到下一个单元格边界
+            org.openxmlformats.schemas.drawingml.x2006.spreadsheetDrawing.CTTwoCellAnchor a1 =
+                    ctDrawing.getTwoCellAnchorArray(1);
+            assertEquals(org.openxmlformats.schemas.drawingml.x2006.spreadsheetDrawing.STEditAs.TWO_CELL, a1.getEditAs());
+            assertEquals(1, a1.getFrom().getCol());
+            assertEquals(2, a1.getTo().getCol());
+            assertEquals(1, a1.getFrom().getRow());
+            assertEquals(2, a1.getTo().getRow());
+        }
+    }
 }

@@ -123,6 +123,34 @@ public @interface ExcelImage {
 	int readTimeout() default 10000;
 
 	/**
+	 * 图片随单元格移动/缩放的锚点模式
+	 * <p>
+	 * 默认为 {@link AnchorType#MOVE_DONT_RESIZE}（随单元格改变位置，但保持设定宽高不变形）。
+	 * </p>
+	 *
+	 * @return 锚点模式
+	 */
+	AnchorType anchorType() default AnchorType.MOVE_DONT_RESIZE;
+
+	/**
+	 * 图片锚点模式枚举（对应 Excel 图片属性中的位置与大小随单元格变化选项）
+	 */
+	enum AnchorType {
+		/**
+		 * 随单元格改变位置，但不改变大小（默认推荐：调整其他行列宽高或排序/筛选时图片跟随单元格移动，且保持原比例不变形）
+		 */
+		MOVE_DONT_RESIZE,
+		/**
+		 * 随单元格改变位置和大小（拖拽放大/缩小图片所在单元格时，图片随之同步缩放）
+		 */
+		MOVE_AND_RESIZE,
+		/**
+		 * 大小和位置均固定（相对于工作表左上角绝对定位，不随行列宽高变化移动）
+		 */
+		DONT_MOVE_AND_RESIZE
+	}
+
+	/**
 	 * 图片类型枚举
 	 */
 	enum ImageType {
