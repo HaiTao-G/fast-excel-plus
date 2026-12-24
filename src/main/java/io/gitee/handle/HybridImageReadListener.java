@@ -100,7 +100,10 @@ public class HybridImageReadListener extends ListAnalysisEventListener<Object> {
 
     @Override
     public void invoke(Object data, AnalysisContext context) {
-        lineNum++;
+        int physicalRowIndex = (context != null && context.readRowHolder() != null && context.readRowHolder().getRowIndex() != null)
+                ? context.readRowHolder().getRowIndex()
+                : lineNum.intValue();
+        lineNum = physicalRowIndex + 1L;
 
         try {
             // 初始化图片提取器（只执行一次）
@@ -120,11 +123,9 @@ public class HybridImageReadListener extends ListAnalysisEventListener<Object> {
             currentSheetIndex = context.readSheetHolder().getSheetNo() != null
                 ? context.readSheetHolder().getSheetNo() : 0;
 
-            // 处理图片字段
-            // POI 中 Row 索引从0开始，表头在 Row=0，第一条数据在 Row=1
-            // lineNum 初始为1，第一次 invoke 后 lineNum=2，所以 rowIndex = lineNum - 1 = 1
+            // 处理图片字段（使用 Excel 物理行索引，避免 ignoreEmptyRow 跳过空行后发生图片行错位）
             if (imageExtractor != null) {
-                processImageFields(data, (int)(lineNum - 1));
+                processImageFields(data, physicalRowIndex);
             }
 
             // 进行数据验证
@@ -281,14 +282,24 @@ public class HybridImageReadListener extends ListAnalysisEventListener<Object> {
                 field.setAccessible(true);
                 Class<?> fieldType = field.getType();
 
-                // 使用范围匹配获取覆盖目标单元格的图片
-                // 这会处理：1.精确匹配 2.横跨多列 3.遮挡单元格 4.超出一行
+                // 1. 优先精确匹配左上角锚点在当前单元格 (row1 == rowIndex && col1 == columnIndex) 的图片
+                // ImageWriteHandler 导出图片时会将 (col2, row2) 设为 (col1 + 1, row1 + 1)，
+                // 若先走范围匹配会导致上一行图片被误判覆盖到下一行。
                 List<POIImageExtractor.ImageData> images =
-                    imageExtractor.getImagesCoveringCell(currentSheetIndex, rowIndex, columnIndex);
+                    imageExtractor.getImages(currentSheetIndex, rowIndex, columnIndex);
 
-                // 如果范围匹配没找到，尝试精确匹配（后备方案）
+                // 2. 精确锚点未命中时，仅对真正跨越多行/多列且未停留在边界线上的图片做范围兜底（排除上一行 row2 == rowIndex 的邻接边界）
                 if (images.isEmpty()) {
-                    images = imageExtractor.getImages(currentSheetIndex, rowIndex, columnIndex);
+                    List<POIImageExtractor.ImageData> covering =
+                        imageExtractor.getImagesCoveringCell(currentSheetIndex, rowIndex, columnIndex);
+                    images = new ArrayList<>();
+                    for (POIImageExtractor.ImageData candidate : covering) {
+                        boolean isBottomEdgeOnly = candidate.getRow() < rowIndex && candidate.getRow2() == rowIndex;
+                        boolean isRightEdgeOnly = candidate.getCol() < columnIndex && candidate.getCol2() == columnIndex;
+                        if (!isBottomEdgeOnly && !isRightEdgeOnly) {
+                            images.add(candidate);
+                        }
+                    }
                 }
 
                 if (images.isEmpty()) {

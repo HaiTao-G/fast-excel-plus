@@ -35,16 +35,15 @@ public class ImageStringConverter implements Converter<String> {
     @Override
     public String convertToJavaData(ReadCellData<?> cellData, ExcelContentProperty contentProperty,
                                    GlobalConfiguration globalConfiguration) {
-        // 读取单元格中的字符串（假设是Base64格式的图片数据）
+        // 读取单元格中的字符串（可能是 Base64 图片数据或网络 URL）
         String stringValue = cellData.getStringValue();
-        if (stringValue != null && !stringValue.isEmpty()) {
-            // 如果不是Base64格式，添加前缀
-            if (!stringValue.startsWith("data:")) {
-                // 假设是纯Base64，添加默认的PNG前缀
-                // 实际使用时可以根据需要调整
-                return "data:image/png;base64," + stringValue;
+        if (stringValue != null && !stringValue.trim().isEmpty()) {
+            String trimmed = stringValue.trim();
+            if (trimmed.startsWith("data:") || trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+                return trimmed;
             }
-            return stringValue;
+            // 纯 Base64 文本补充默认 PNG 前缀
+            return "data:image/png;base64," + trimmed;
         }
         return null;
     }
