@@ -41,6 +41,8 @@ public class DynamicNameAspect {
         }
 
         RequestAttributes requestAttributes = RequestContextHolder.getRequestAttributes();
-        Objects.requireNonNull(requestAttributes).setAttribute(EXCEL_NAME_KEY, name, RequestAttributes.SCOPE_REQUEST);
+        if (requestAttributes != null) {
+            requestAttributes.setAttribute(EXCEL_NAME_KEY, name, RequestAttributes.SCOPE_REQUEST);
+        }
     }
 }

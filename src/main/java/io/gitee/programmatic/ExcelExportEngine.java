@@ -22,6 +22,7 @@ import io.gitee.head.I18nHeaderCellWriteHandler;
 import io.gitee.mapping.ExcelMappingContext;
 import io.gitee.mapping.MappingConverterRegistrar;
 import io.gitee.util.DynamicHeaderProcessor;
+import io.gitee.util.ExcelColumnIndexResolver;
 import io.gitee.util.FlattenFieldProcessor;
 import io.gitee.util.ListEntityExpander;
 import io.gitee.util.MultiSheetRelationProcessor;
@@ -38,7 +39,6 @@ import java.io.*;
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
-import java.lang.reflect.Proxy;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -58,8 +58,8 @@ public class ExcelExportEngine implements ApplicationContextAware {
     private final String templatePath;
     private final List<Converter<?>> customConverters;
     private final WriterBuilderEnhancer enhancer;
-    private ApplicationContext applicationContext;
-    private I18nHeaderCellWriteHandler i18nHeaderCellWriteHandler;
+    private volatile ApplicationContext applicationContext;
+    private volatile I18nHeaderCellWriteHandler i18nHeaderCellWriteHandler;
 
     public ExcelExportEngine(ExcelConfigProperties configProperties,
                              List<Converter<?>> converters,
@@ -195,28 +195,33 @@ public class ExcelExportEngine implements ApplicationContextAware {
         }
 
         if (hasWatermark) {
-            builder.registerWriteHandler(new ExcelWatermarkWriteHandler(toExcelWatermarkAnnotation(watermark)));
+            builder.registerWriteHandler(new ExcelWatermarkWriteHandler(watermark));
         }
 
-        // 注册 Workbook 级别的批注、条件格式与图表处理器，确保 afterWorkbookDispose 正常触发
+        // Workbook 级批注与条件格式处理器内部按 sheetName 管理全工作簿，每个工作簿最多注册 1 次避免多 Sheet 重复写入
+        boolean commentHandlerRegistered = false;
+        boolean conditionalFormatHandlerRegistered = false;
         for (SheetConfig sheetConfig : config.getSheets()) {
             Class<?> dataClass = sheetConfig.getDataClass();
             if (dataClass == null) {
                 continue;
             }
-            if (hasAnnotationOnFields(dataClass, ExcelComment.class)) {
-                builder.registerWriteHandler(new ExcelCommentWriteHandler(dataClass));
+            if (!commentHandlerRegistered && hasAnnotationOnFields(dataClass, ExcelComment.class)) {
+                builder.registerWriteHandler(new ExcelCommentWriteHandler());
+                commentHandlerRegistered = true;
             }
-            if (hasAnnotationOnFields(dataClass, ConditionalFormat.class)
-                    || hasAnnotationOnFields(dataClass, ConditionalFormats.class)) {
-                builder.registerWriteHandler(new ConditionalFormatWriteHandler(dataClass));
+            if (!conditionalFormatHandlerRegistered
+                    && (hasAnnotationOnFields(dataClass, ConditionalFormat.class)
+                    || hasAnnotationOnFields(dataClass, ConditionalFormats.class))) {
+                builder.registerWriteHandler(new ConditionalFormatWriteHandler());
+                conditionalFormatHandlerRegistered = true;
             }
             int totalRows = sheetConfig.getData() != null ? sheetConfig.getData().size() : 0;
             if (totalRows > 0 && !config.getCharts().isEmpty()) {
                 for (ChartConfig chartConfig : config.getCharts()) {
                     if (chartConfig != null && chartConfig.isEnabled() && StringUtils.hasText(chartConfig.getTitle())) {
                         builder.registerWriteHandler(
-                                new ExcelChartWriteHandler(toExcelChartAnnotation(chartConfig), dataClass, 1, totalRows));
+                                new ExcelChartWriteHandler(chartConfig, dataClass, 1, totalRows));
                     }
                 }
             }
@@ -583,23 +588,14 @@ public class ExcelExportEngine implements ApplicationContextAware {
         return false;
     }
 
-    /**
-     * 递归获取类及其所有父类的非静态字段（父类字段在前，保持与 FastExcel 列顺序一致，子类同名字段覆盖父类）
-     */
     private List<Field> getAllFields(Class<?> clazz) {
-        Deque<Class<?>> hierarchy = new ArrayDeque<>();
-        for (Class<?> current = clazz; current != null && current != Object.class; current = current.getSuperclass()) {
-            hierarchy.push(current);
-        }
-        Map<String, Field> fieldMap = new LinkedHashMap<>();
-        while (!hierarchy.isEmpty()) {
-            for (Field field : hierarchy.pop().getDeclaredFields()) {
-                if (!Modifier.isStatic(field.getModifiers()) && !field.isSynthetic()) {
-                    fieldMap.put(field.getName(), field);
-                }
+        List<Field> fields = new ArrayList<>();
+        for (Field field : ExcelColumnIndexResolver.collectFieldsSuperFirst(clazz)) {
+            if (!Modifier.isStatic(field.getModifiers()) && !field.isSynthetic()) {
+                fields.add(field);
             }
         }
-        return new ArrayList<>(fieldMap.values());
+        return fields;
     }
 
     private <A extends Annotation> A findClassAnnotation(Class<?> clazz, Class<A> annotationType) {
@@ -610,61 +606,5 @@ public class ExcelExportEngine implements ApplicationContextAware {
             }
         }
         return null;
-    }
-
-    // ========== 注解代理 ==========
-
-    @SuppressWarnings("unchecked")
-    private ExcelWatermark toExcelWatermarkAnnotation(WatermarkConfig cfg) {
-        Map<String, Object> values = new LinkedHashMap<>();
-        values.put("text", cfg.getText());
-        values.put("enabled", cfg.isEnabled());
-        values.put("fontName", cfg.getFontName());
-        values.put("fontSize", cfg.getFontSize());
-        values.put("color", cfg.getColor());
-        values.put("rotation", cfg.getRotation());
-        values.put("opacity", cfg.getOpacity());
-        values.put("horizontalSpacing", cfg.getHorizontalSpacing());
-        values.put("verticalSpacing", cfg.getVerticalSpacing());
-        values.put("startRow", cfg.getStartRow());
-        values.put("startColumn", cfg.getStartColumn());
-        return (ExcelWatermark) createAnnotationProxy(ExcelWatermark.class, values);
-    }
-
-    @SuppressWarnings("unchecked")
-    private ExcelChart toExcelChartAnnotation(ChartConfig cfg) {
-        Map<String, Object> values = new LinkedHashMap<>();
-        values.put("title", cfg.getTitle());
-        values.put("enabled", cfg.isEnabled());
-        values.put("type", cfg.getType());
-        values.put("xAxisField", cfg.getXAxisField());
-        values.put("yAxisFields", cfg.getYAxisFields());
-        values.put("startRow", cfg.getStartRow());
-        values.put("startColumn", cfg.getStartColumn());
-        values.put("endRow", cfg.getEndRow());
-        values.put("endColumn", cfg.getEndColumn());
-        values.put("xAxisTitle", cfg.getXAxisTitle());
-        values.put("yAxisTitle", cfg.getYAxisTitle());
-        values.put("showLegend", cfg.isShowLegend());
-        values.put("legendPosition", cfg.getLegendPosition());
-        return (ExcelChart) createAnnotationProxy(ExcelChart.class, values);
-    }
-
-    private Object createAnnotationProxy(Class<? extends Annotation> annotationType, Map<String, Object> values) {
-        return Proxy.newProxyInstance(
-                annotationType.getClassLoader(),
-                new Class[]{annotationType},
-                (proxy, method, args) -> {
-                    String name = method.getName();
-                    switch (name) {
-                        case "toString": return annotationType.getSimpleName();
-                        case "hashCode": return System.identityHashCode(proxy);
-                        case "equals": return proxy == args[0];
-                        case "annotationType": return annotationType;
-                        default:
-                            return values.containsKey(name) ? values.get(name) : method.getDefaultValue();
-                    }
-                }
-        );
     }
 }

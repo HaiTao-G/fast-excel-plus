@@ -4,6 +4,7 @@ import cn.idev.excel.write.handler.WorkbookWriteHandler;
 import cn.idev.excel.write.metadata.holder.WriteSheetHolder;
 import cn.idev.excel.write.metadata.holder.WriteWorkbookHolder;
 import io.gitee.annotation.ExcelChart;
+import io.gitee.programmatic.ChartConfig;
 import io.gitee.util.ExcelColumnIndexResolver;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.poi.ss.usermodel.*;
@@ -27,13 +28,17 @@ import java.util.Map;
 @Slf4j
 public class ExcelChartWriteHandler implements WorkbookWriteHandler, cn.idev.excel.write.handler.SheetWriteHandler {
 
-    private final ExcelChart chartConfig;
+    private final ChartConfig chartConfig;
     private final Class<?> dataClass;
     private final int dataStartRow;
     private final int dataEndRow;
     private String targetSheetName;
 
     public ExcelChartWriteHandler(ExcelChart chartConfig, Class<?> dataClass, int dataStartRow, int dataEndRow) {
+        this(ChartConfig.fromAnnotation(chartConfig), dataClass, dataStartRow, dataEndRow);
+    }
+
+    public ExcelChartWriteHandler(ChartConfig chartConfig, Class<?> dataClass, int dataStartRow, int dataEndRow) {
         this.chartConfig = chartConfig;
         this.dataClass = dataClass;
         this.dataStartRow = Math.max(0, dataStartRow);
@@ -49,7 +54,7 @@ public class ExcelChartWriteHandler implements WorkbookWriteHandler, cn.idev.exc
 
     @Override
     public void afterWorkbookDispose(WriteWorkbookHolder writeWorkbookHolder) {
-        if (chartConfig == null || !chartConfig.enabled()) {
+        if (chartConfig == null || !chartConfig.isEnabled()) {
             return;
         }
         try {
@@ -77,7 +82,7 @@ public class ExcelChartWriteHandler implements WorkbookWriteHandler, cn.idev.exc
             int effectiveEndRow = Math.min(dataEndRow, maxRow);
             if (effectiveEndRow < dataStartRow) {
                 log.debug("No data rows for chart '{}' (start={}, end={})",
-                        chartConfig.title(), dataStartRow, effectiveEndRow);
+                        chartConfig.getTitle(), dataStartRow, effectiveEndRow);
                 return;
             }
 
@@ -94,16 +99,16 @@ public class ExcelChartWriteHandler implements WorkbookWriteHandler, cn.idev.exc
         }
         XSSFClientAnchor anchor = drawing.createAnchor(
                 0, 0, 0, 0,
-                chartConfig.startColumn(), chartConfig.startRow(),
-                chartConfig.endColumn(), chartConfig.endRow());
+                chartConfig.getStartColumn(), chartConfig.getStartRow(),
+                chartConfig.getEndColumn(), chartConfig.getEndRow());
 
         XSSFChart chart = drawing.createChart(anchor);
-        if (!chartConfig.title().isEmpty()) {
-            chart.setTitleText(chartConfig.title());
+        if (chartConfig.getTitle() != null && !chartConfig.getTitle().isEmpty()) {
+            chart.setTitleText(chartConfig.getTitle());
             chart.setTitleOverlay(false);
         }
 
-        switch (chartConfig.type()) {
+        switch (chartConfig.getType()) {
             case LINE:
                 createCartesianChart(chart, sheet, ChartTypes.LINE, null, effectiveEndRow);
                 break;
@@ -123,7 +128,7 @@ public class ExcelChartWriteHandler implements WorkbookWriteHandler, cn.idev.exc
                 createScatterChart(chart, sheet, effectiveEndRow);
                 break;
             default:
-                log.warn("Unsupported chart type: {}", chartConfig.type());
+                log.warn("Unsupported chart type: {}", chartConfig.getType());
         }
     }
 
@@ -135,11 +140,11 @@ public class ExcelChartWriteHandler implements WorkbookWriteHandler, cn.idev.exc
         valueAxis.crossAxis(categoryAxis);
         categoryAxis.crossAxis(valueAxis);
 
-        if (!chartConfig.xAxisTitle().isEmpty()) {
-            categoryAxis.setTitle(chartConfig.xAxisTitle());
+        if (chartConfig.getXAxisTitle() != null && !chartConfig.getXAxisTitle().isEmpty()) {
+            categoryAxis.setTitle(chartConfig.getXAxisTitle());
         }
-        if (!chartConfig.yAxisTitle().isEmpty()) {
-            valueAxis.setTitle(chartConfig.yAxisTitle());
+        if (chartConfig.getYAxisTitle() != null && !chartConfig.getYAxisTitle().isEmpty()) {
+            valueAxis.setTitle(chartConfig.getYAxisTitle());
         }
 
         XDDFChartData data = chart.createData(chartType, categoryAxis, valueAxis);
@@ -156,15 +161,15 @@ public class ExcelChartWriteHandler implements WorkbookWriteHandler, cn.idev.exc
 
     private void createPieChart(XSSFChart chart, XSSFSheet sheet, int effectiveEndRow) {
         XDDFPieChartData data = (XDDFPieChartData) chart.createData(ChartTypes.PIE, null, null);
-        if (chartConfig.yAxisFields().length > 0) {
-            int xCol = findColumnIndex(sheet, chartConfig.xAxisField());
-            int yCol = findColumnIndex(sheet, chartConfig.yAxisFields()[0]);
+        if (chartConfig.getYAxisFields() != null && chartConfig.getYAxisFields().length > 0) {
+            int xCol = findColumnIndex(sheet, chartConfig.getXAxisField());
+            int yCol = findColumnIndex(sheet, chartConfig.getYAxisFields()[0]);
             if (xCol >= 0 && yCol >= 0) {
                 XDDFDataSource<?> categories = createCategoryDataSource(sheet, xCol, effectiveEndRow);
                 XDDFNumericalDataSource<Double> values = XDDFDataSourcesFactory.fromNumericCellRange(
                         sheet, new CellRangeAddress(dataStartRow, effectiveEndRow, yCol, yCol));
                 XDDFPieChartData.Series series = (XDDFPieChartData.Series) data.addSeries(categories, values);
-                series.setTitle(chartConfig.yAxisFields()[0], null);
+                series.setTitle(chartConfig.getYAxisFields()[0], null);
             }
         }
         if (data.getSeriesCount() > 0) {
@@ -179,11 +184,11 @@ public class ExcelChartWriteHandler implements WorkbookWriteHandler, cn.idev.exc
         leftAxis.crossAxis(bottomAxis);
         bottomAxis.crossAxis(leftAxis);
 
-        if (!chartConfig.xAxisTitle().isEmpty()) {
-            bottomAxis.setTitle(chartConfig.xAxisTitle());
+        if (chartConfig.getXAxisTitle() != null && !chartConfig.getXAxisTitle().isEmpty()) {
+            bottomAxis.setTitle(chartConfig.getXAxisTitle());
         }
-        if (!chartConfig.yAxisTitle().isEmpty()) {
-            leftAxis.setTitle(chartConfig.yAxisTitle());
+        if (chartConfig.getYAxisTitle() != null && !chartConfig.getYAxisTitle().isEmpty()) {
+            leftAxis.setTitle(chartConfig.getYAxisTitle());
         }
 
         XDDFScatterChartData data = (XDDFScatterChartData) chart.createData(ChartTypes.SCATTER, bottomAxis, leftAxis);
@@ -196,13 +201,13 @@ public class ExcelChartWriteHandler implements WorkbookWriteHandler, cn.idev.exc
     }
 
     private void addDataSeries(XDDFChartData data, XSSFSheet sheet, int effectiveEndRow) {
-        int xCol = findColumnIndex(sheet, chartConfig.xAxisField());
+        int xCol = findColumnIndex(sheet, chartConfig.getXAxisField());
         if (xCol < 0) {
-            log.warn("X-axis field not found: {}", chartConfig.xAxisField());
+            log.warn("X-axis field not found: {}", chartConfig.getXAxisField());
             return;
         }
         XDDFDataSource<?> categories = createCategoryDataSource(sheet, xCol, effectiveEndRow);
-        for (String yField : chartConfig.yAxisFields()) {
+        for (String yField : chartConfig.getYAxisFields()) {
             int yCol = findColumnIndex(sheet, yField);
             if (yCol >= 0) {
                 XDDFNumericalDataSource<Double> values = XDDFDataSourcesFactory.fromNumericCellRange(
@@ -216,14 +221,14 @@ public class ExcelChartWriteHandler implements WorkbookWriteHandler, cn.idev.exc
     }
 
     private void addScatterDataSeries(XDDFScatterChartData data, XSSFSheet sheet, int effectiveEndRow) {
-        int xCol = findColumnIndex(sheet, chartConfig.xAxisField());
+        int xCol = findColumnIndex(sheet, chartConfig.getXAxisField());
         if (xCol < 0) {
-            log.warn("X-axis field not found: {}", chartConfig.xAxisField());
+            log.warn("X-axis field not found: {}", chartConfig.getXAxisField());
             return;
         }
         XDDFNumericalDataSource<Double> xValues = XDDFDataSourcesFactory.fromNumericCellRange(
                 sheet, new CellRangeAddress(dataStartRow, effectiveEndRow, xCol, xCol));
-        for (String yField : chartConfig.yAxisFields()) {
+        for (String yField : chartConfig.getYAxisFields()) {
             int yCol = findColumnIndex(sheet, yField);
             if (yCol >= 0) {
                 XDDFNumericalDataSource<Double> yValues = XDDFDataSourcesFactory.fromNumericCellRange(
@@ -237,11 +242,11 @@ public class ExcelChartWriteHandler implements WorkbookWriteHandler, cn.idev.exc
     }
 
     private void configureLegend(XSSFChart chart) {
-        if (!chartConfig.showLegend()) {
+        if (!chartConfig.isShowLegend()) {
             return;
         }
         XDDFChartLegend legend = chart.getOrAddLegend();
-        switch (chartConfig.legendPosition()) {
+        switch (chartConfig.getLegendPosition()) {
             case TOP:
                 legend.setPosition(LegendPosition.TOP);
                 break;

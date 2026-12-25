@@ -108,30 +108,18 @@ public final class MappingTypeConverter {
             return null;
         }
 
-        // 目标类型为数值
+        // 目标类型为数值（统一校验整数范围与精度，避免 Number 静默截断）
         if (targetType == Integer.class || targetType == int.class) {
-            if (source instanceof Number) {
-                return ((Number) source).intValue();
-            }
-            return new BigDecimal(text).intValueExact();
+            return toBigDecimal(source, text).intValueExact();
         }
         if (targetType == Long.class || targetType == long.class) {
-            if (source instanceof Number) {
-                return ((Number) source).longValue();
-            }
-            return new BigDecimal(text).longValueExact();
+            return toBigDecimal(source, text).longValueExact();
         }
         if (targetType == Short.class || targetType == short.class) {
-            if (source instanceof Number) {
-                return ((Number) source).shortValue();
-            }
-            return new BigDecimal(text).shortValueExact();
+            return toBigDecimal(source, text).shortValueExact();
         }
         if (targetType == Byte.class || targetType == byte.class) {
-            if (source instanceof Number) {
-                return ((Number) source).byteValue();
-            }
-            return new BigDecimal(text).byteValueExact();
+            return toBigDecimal(source, text).byteValueExact();
         }
         if (targetType == Double.class || targetType == double.class) {
             if (source instanceof Number) {
@@ -146,10 +134,7 @@ public final class MappingTypeConverter {
             return Float.valueOf(text);
         }
         if (targetType == BigDecimal.class) {
-            if (source instanceof BigDecimal) {
-                return source;
-            }
-            return new BigDecimal(text);
+            return toBigDecimal(source, text);
         }
 
         // 目标类型为布尔
@@ -187,6 +172,16 @@ public final class MappingTypeConverter {
         }
 
         return source;
+    }
+
+    private static BigDecimal toBigDecimal(Object source, String text) {
+        if (source instanceof BigDecimal) {
+            return (BigDecimal) source;
+        }
+        if (source instanceof Integer || source instanceof Long || source instanceof Short || source instanceof Byte) {
+            return BigDecimal.valueOf(((Number) source).longValue());
+        }
+        return new BigDecimal(text);
     }
 
     /**

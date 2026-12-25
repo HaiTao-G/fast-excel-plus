@@ -11,8 +11,8 @@ import lombok.extern.slf4j.Slf4j;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.*;
+import java.util.function.Function;
 import java.util.regex.Pattern;
-import java.util.stream.Collectors;
 
 /**
  * 单个字段的映射元数据与双向转换执行器
@@ -40,6 +40,7 @@ public final class FieldMappingMeta {
     private final Class<? extends ExcelMappingProvider> providerClass;
     private final String dictType;
     private final String separator;
+    private final Pattern separatorPattern;
     private final UnmatchedStrategy onUnmatched;
     private final String defaultValue;
 
@@ -59,6 +60,7 @@ public final class FieldMappingMeta {
         this.providerClass = providerClass;
         this.dictType = dictType;
         this.separator = (separator == null || separator.isEmpty()) ? "," : separator;
+        this.separatorPattern = Pattern.compile(Pattern.quote(this.separator));
         this.onUnmatched = onUnmatched != null ? onUnmatched : UnmatchedStrategy.KEEP_ORIGINAL;
         this.defaultValue = defaultValue != null ? defaultValue : "";
     }
@@ -124,7 +126,12 @@ public final class FieldMappingMeta {
         String rawStr = (value instanceof Enum<?>) ? ((Enum<?>) value).name() : value.toString();
 
         if (kind == Kind.DICT) {
-            return toExcelLabelByDict(rawStr);
+            DictService dictService = DictConverter.getDictService();
+            if (dictService == null) {
+                log.warn("DictService 未配置，字典转换功能不可用");
+                return rawStr;
+            }
+            return resolveWriteLabel(rawStr, false, v -> dictService.getLabel(dictType, v.trim()), null);
         }
 
         BiMapping mapping = resolveActiveBiMapping();
@@ -137,30 +144,7 @@ public final class FieldMappingMeta {
         if (direct != null) {
             return direct;
         }
-
-        // 多值场景（仅当字符串包含分隔符且不是枚举对象本身时拆分）
-        if (!(value instanceof Enum<?>) && rawStr.contains(separator)) {
-            String[] parts = rawStr.split(Pattern.quote(separator));
-            List<String> labels = new ArrayList<>(parts.length);
-            for (String part : parts) {
-                String trimmed = part.trim();
-                if (trimmed.isEmpty()) {
-                    continue;
-                }
-                String label = mapping.getLabel(trimmed);
-                if (label != null) {
-                    labels.add(label);
-                } else {
-                    String fallback = handleUnmatchedWrite(trimmed, mapping);
-                    if (fallback != null && !fallback.isEmpty()) {
-                        labels.add(fallback);
-                    }
-                }
-            }
-            return String.join(separator, labels);
-        }
-
-        return handleUnmatchedWrite(rawStr, mapping);
+        return resolveWriteLabel(rawStr, value instanceof Enum<?>, mapping::getLabel, mapping);
     }
 
     /**
@@ -173,30 +157,60 @@ public final class FieldMappingMeta {
         String trimmed = cellText.trim();
 
         if (kind == Kind.DICT) {
-            return toJavaValueByDict(trimmed, targetType);
+            DictService dictService = DictConverter.getDictService();
+            if (dictService == null) {
+                log.warn("DictService 未配置，字典转换功能不可用");
+                return MappingTypeConverter.tryConvertToTargetType(trimmed, targetType);
+            }
+            return resolveReadValue(trimmed, targetType, label -> dictService.getValue(dictType, label), null);
         }
 
         BiMapping mapping = resolveActiveBiMapping();
         if (mapping == null || mapping.isEmpty()) {
             return handleUnmatchedRead(trimmed, targetType, mapping);
         }
+        return resolveReadValue(trimmed, targetType, mapping::getValue, mapping);
+    }
 
-        // 先尝试单值直接匹配
-        Object direct = mapping.getValue(trimmed);
+    // ========== 内部实现 ==========
+
+    private String resolveWriteLabel(String rawStr, boolean isEnumValue,
+                                     Function<String, String> labelLookup, BiMapping mapping) {
+        if (!isEnumValue && rawStr.contains(separator)) {
+            String[] parts = separatorPattern.split(rawStr);
+            List<String> labels = new ArrayList<>(parts.length);
+            for (String part : parts) {
+                String trimmed = part.trim();
+                if (trimmed.isEmpty()) {
+                    continue;
+                }
+                String label = labelLookup.apply(trimmed);
+                String resolved = label != null ? label : handleUnmatchedWrite(trimmed, mapping);
+                if (resolved != null && !resolved.isEmpty()) {
+                    labels.add(resolved);
+                }
+            }
+            return String.join(separator, labels);
+        }
+        String label = labelLookup.apply(rawStr);
+        return label != null ? label : handleUnmatchedWrite(rawStr, mapping);
+    }
+
+    private Object resolveReadValue(String trimmed, Class<?> targetType,
+                                    Function<String, Object> valueLookup, BiMapping mapping) {
+        Object direct = valueLookup.apply(trimmed);
         if (direct != null) {
             return MappingTypeConverter.convertToTargetType(direct, targetType);
         }
-
-        // 多值场景（目标字段为 String 时，按分隔符拆分逐个反查后重新拼接）
         if (trimmed.contains(separator) && (targetType == String.class || targetType == Object.class)) {
-            String[] parts = trimmed.split(Pattern.quote(separator));
+            String[] parts = separatorPattern.split(trimmed);
             List<String> values = new ArrayList<>(parts.length);
             for (String part : parts) {
                 String item = part.trim();
                 if (item.isEmpty()) {
                     continue;
                 }
-                Object mapped = mapping.getValue(item);
+                Object mapped = valueLookup.apply(item);
                 if (mapped != null) {
                     values.add(String.valueOf(mapped));
                 } else {
@@ -208,11 +222,8 @@ public final class FieldMappingMeta {
             }
             return String.join(separator, values);
         }
-
         return handleUnmatchedRead(trimmed, targetType, mapping);
     }
-
-    // ========== 内部实现 ==========
 
     private BiMapping resolveActiveBiMapping() {
         if (kind == Kind.ENUM || kind == Kind.STATIC_MAP) {
@@ -232,57 +243,6 @@ public final class FieldMappingMeta {
             }
         }
         return null;
-    }
-
-    private String toExcelLabelByDict(String rawStr) {
-        DictService dictService = DictConverter.getDictService();
-        if (dictService == null) {
-            log.warn("DictService 未配置，字典转换功能不可用");
-            return rawStr;
-        }
-        if (rawStr.contains(separator)) {
-            String[] parts = rawStr.split(Pattern.quote(separator));
-            return Arrays.stream(parts)
-                    .map(String::trim)
-                    .filter(s -> !s.isEmpty())
-                    .map(val -> {
-                        String label = dictService.getLabel(dictType, val);
-                        return label != null ? label : handleUnmatchedWrite(val, null);
-                    })
-                    .filter(s -> s != null && !s.isEmpty())
-                    .collect(Collectors.joining(separator));
-        }
-        String label = dictService.getLabel(dictType, rawStr.trim());
-        return label != null ? label : handleUnmatchedWrite(rawStr, null);
-    }
-
-    private Object toJavaValueByDict(String trimmed, Class<?> targetType) {
-        DictService dictService = DictConverter.getDictService();
-        if (dictService == null) {
-            log.warn("DictService 未配置，字典转换功能不可用");
-            return MappingTypeConverter.tryConvertToTargetType(trimmed, targetType);
-        }
-        if (trimmed.contains(separator) && (targetType == String.class || targetType == Object.class)) {
-            String[] parts = trimmed.split(Pattern.quote(separator));
-            return Arrays.stream(parts)
-                    .map(String::trim)
-                    .filter(s -> !s.isEmpty())
-                    .map(label -> {
-                        String val = dictService.getValue(dictType, label);
-                        if (val != null) {
-                            return val;
-                        }
-                        Object fallback = handleUnmatchedRead(label, String.class, null);
-                        return fallback != null ? String.valueOf(fallback) : null;
-                    })
-                    .filter(v -> v != null && !v.isEmpty())
-                    .collect(Collectors.joining(separator));
-        }
-        String dictValue = dictService.getValue(dictType, trimmed);
-        if (dictValue != null) {
-            return MappingTypeConverter.convertToTargetType(dictValue, targetType);
-        }
-        return handleUnmatchedRead(trimmed, targetType, null);
     }
 
     private String handleUnmatchedWrite(String rawStr, BiMapping mapping) {

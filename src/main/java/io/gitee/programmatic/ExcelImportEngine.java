@@ -25,6 +25,7 @@ import io.gitee.listener.ImportProgressListener;
 import io.gitee.listener.ProgressReadListener;
 import io.gitee.mapping.ExcelMappingContext;
 import io.gitee.mapping.MappingConverterRegistrar;
+import io.gitee.util.ExcelColumnIndexResolver;
 import io.gitee.vo.ErrorMessage;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.BeanUtils;
@@ -90,28 +91,13 @@ public class ExcelImportEngine {
 
         // 2. 确定监听器与输入流（Drawing/AUTO 图片模式需预读字节数组供 POI 提取图片）
         InputStream actualStream = inputStream;
-        ListAnalysisEventListener<?> listener = config.getReadListener();
-
-        if (listener == null) {
-            if (needsImage) {
-                ImportExcel.ImageReadMode mode = config.getImageReadMode() != null
-                        ? config.getImageReadMode() : ImportExcel.ImageReadMode.AUTO;
-                if (mode == ImportExcel.ImageReadMode.BASE64) {
-                    listener = new SimpleImageReadListener();
-                } else {
-                    byte[] excelBytes = toByteArray(inputStream);
-                    actualStream = new ByteArrayInputStream(excelBytes);
-                    listener = new HybridImageReadListener(excelBytes);
-                }
-            } else {
-                listener = BeanUtils.instantiateClass(config.getReadListenerClass());
-            }
+        byte[] excelBytes = null;
+        if (config.getReadListener() == null && needsImage
+                && config.getImageReadMode() != ImportExcel.ImageReadMode.BASE64) {
+            excelBytes = toByteArray(inputStream);
+            actualStream = new ByteArrayInputStream(excelBytes);
         }
-
-        // 3. 包装导入进度监听
-        if (config.getProgressListener() != null) {
-            listener = wrapWithProgress(listener, config.getProgressListener(), config.getProgressInterval());
-        }
+        ListAnalysisEventListener<?> listener = resolveReadListener(config, needsImage, excelBytes);
 
         // 4. 构建 ExcelReaderBuilder 并执行读取
         ExcelMappingContext.pushScope(config.getMappings());
@@ -325,21 +311,7 @@ public class ExcelImportEngine {
                 excelReader.read(readSheet);
                 result = new ImportResult<>(activeListener.getResult(), Collections.emptyList());
             } else {
-                ListAnalysisEventListener<?> listener = config.getReadListener();
-                if (listener == null) {
-                    if (needsImage) {
-                        ImportExcel.ImageReadMode mode = config.getImageReadMode() != null
-                                ? config.getImageReadMode() : ImportExcel.ImageReadMode.AUTO;
-                        listener = mode == ImportExcel.ImageReadMode.BASE64
-                                ? new SimpleImageReadListener()
-                                : new HybridImageReadListener(excelBytes);
-                    } else {
-                        listener = BeanUtils.instantiateClass(config.getReadListenerClass());
-                    }
-                }
-                if (config.getProgressListener() != null) {
-                    listener = wrapWithProgress(listener, config.getProgressListener(), config.getProgressInterval());
-                }
+                ListAnalysisEventListener<?> listener = resolveReadListener(config, needsImage, excelBytes);
                 sheetBuilder.head(dataClass).registerReadListener(listener);
                 if (needsImage) {
                     sheetBuilder.registerConverter(new ImageBytesConverter());
@@ -372,7 +344,6 @@ public class ExcelImportEngine {
         try {
             ExcelReaderBuilder readerBuilder = createReaderBuilder(
                     inputStream, null, activeListener, config, false, false);
-            MappingConverterRegistrar.registerForRead(readerBuilder, config.getDataClass());
             buildSheetBuilder(readerBuilder, config).doRead();
             return new ImportResult<>(activeListener.getResult(), Collections.emptyList());
         } finally {
@@ -460,15 +431,34 @@ public class ExcelImportEngine {
         }
     }
 
+    private ListAnalysisEventListener<?> resolveReadListener(ImportConfig<?> config,
+                                                             boolean needsImage,
+                                                             byte[] excelBytes) {
+        ListAnalysisEventListener<?> listener = config.getReadListener();
+        if (listener == null) {
+            if (needsImage) {
+                ImportExcel.ImageReadMode mode = config.getImageReadMode() != null
+                        ? config.getImageReadMode() : ImportExcel.ImageReadMode.AUTO;
+                listener = mode == ImportExcel.ImageReadMode.BASE64
+                        ? new SimpleImageReadListener()
+                        : new HybridImageReadListener(excelBytes);
+            } else {
+                listener = BeanUtils.instantiateClass(config.getReadListenerClass());
+            }
+        }
+        if (config.getProgressListener() != null) {
+            listener = wrapWithProgress(listener, config.getProgressListener(), config.getProgressInterval());
+        }
+        return listener;
+    }
+
     /**
      * 检查类及其父类字段上是否存在指定注解
      */
     private boolean hasAnnotationOnFields(Class<?> dataClass, Class<? extends Annotation> annotationType) {
-        for (Class<?> current = dataClass; current != null && current != Object.class; current = current.getSuperclass()) {
-            for (Field field : current.getDeclaredFields()) {
-                if (field.isAnnotationPresent(annotationType)) {
-                    return true;
-                }
+        for (Field field : ExcelColumnIndexResolver.collectFieldsSuperFirst(dataClass)) {
+            if (field.isAnnotationPresent(annotationType)) {
+                return true;
             }
         }
         return false;

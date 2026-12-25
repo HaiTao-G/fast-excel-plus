@@ -39,7 +39,19 @@ public class ImageUtils {
 	private static final int MAX_REDIRECTS = 5;
 	private static final int MAX_DOWNLOAD_BYTES = 20 * 1024 * 1024; // 20MB 上限，防内存打爆
 	private static final String DEFAULT_USER_AGENT = "Mozilla/5.0 (compatible; FastExcelPlus/2.2)";
+	private static volatile boolean allowPrivateNetwork = Boolean.getBoolean("fastexcel.image.allowPrivateNetwork");
 	private static volatile SSLSocketFactory trustAllSslSocketFactory;
+
+	/**
+	 * 设置是否允许下载内网/私网地址图片（默认 false 防 SSRF；内网 MinIO/OSS 场景可显式开启）
+	 */
+	public static void setAllowPrivateNetwork(boolean allow) {
+		allowPrivateNetwork = allow;
+	}
+
+	public static boolean isAllowPrivateNetwork() {
+		return allowPrivateNetwork;
+	}
 
 	/**
 	 * 从网络 URL 下载图片字节数组（支持超时控制、跨协议重定向、防 SSRF 校验与大小上限控制）
@@ -124,10 +136,12 @@ public class ImageUtils {
 		if (host == null || host.isEmpty()) {
 			throw new IOException("Invalid image URL host: " + target);
 		}
-		for (InetAddress addr : InetAddress.getAllByName(host)) {
-			if (addr.isLoopbackAddress() || addr.isLinkLocalAddress()
-					|| addr.isSiteLocalAddress() || addr.isAnyLocalAddress()) {
-				throw new IOException("Blocked private/internal image URL host: " + host);
+		if (!allowPrivateNetwork) {
+			for (InetAddress addr : InetAddress.getAllByName(host)) {
+				if (addr.isLoopbackAddress() || addr.isLinkLocalAddress()
+						|| addr.isSiteLocalAddress() || addr.isAnyLocalAddress()) {
+					throw new IOException("Blocked private/internal image URL host: " + host);
+				}
 			}
 		}
 	}
@@ -271,7 +285,10 @@ public class ImageUtils {
 
 		try {
 			Path path = Paths.get(outputPath);
-			Files.createDirectories(path.getParent());
+			Path parent = path.getParent();
+			if (parent != null) {
+				Files.createDirectories(parent);
+			}
 			Files.write(path, imageBytes);
 			log.debug("Saved image to: {}", outputPath);
 			return true;

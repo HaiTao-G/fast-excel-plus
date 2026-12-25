@@ -201,11 +201,25 @@ public class ListEntityExpander {
             }
 
             // 确定展开行数（根据策略）
-            int expandedRowCount = calculateExpandedRowCount(listFieldValues, metadata);
+            FlattenList.MultiListStrategy strategy = listFieldValues.isEmpty()
+                    ? FlattenList.MultiListStrategy.MAX_LENGTH
+                    : listFieldValues.get(0).getListFieldInfo().getAnnotation().multiListStrategy();
+            int expandedRowCount = calculateExpandedRowCount(listFieldValues, strategy);
 
             // 如果没有 List 或全部为空，至少保留一行
             if (expandedRowCount == 0) {
                 expandedRowCount = 1;
+            }
+
+            // 笛卡尔积模式下预计算每个 List 的步长
+            int[] cartesianStrides = null;
+            if (strategy == FlattenList.MultiListStrategy.CARTESIAN && !listFieldValues.isEmpty()) {
+                cartesianStrides = new int[listFieldValues.size()];
+                int stride = 1;
+                for (int i = listFieldValues.size() - 1; i >= 0; i--) {
+                    cartesianStrides[i] = stride;
+                    stride *= Math.max(listFieldValues.get(i).getList().size(), 1);
+                }
             }
 
             // 生成展开后的行
@@ -232,14 +246,20 @@ public class ListEntityExpander {
                 }
 
                 // 添加 List 展开字段
-                for (ListFieldValue listFieldValue : listFieldValues) {
+                for (int listIdx = 0; listIdx < listFieldValues.size(); listIdx++) {
+                    ListFieldValue listFieldValue = listFieldValues.get(listIdx);
                     List<?> list = listFieldValue.getList();
                     ListFieldInfo listFieldInfo = listFieldValue.getListFieldInfo();
 
                     // 获取当前行对应的元素
                     Object element = null;
-                    if (rowIndex < list.size()) {
-                        element = list.get(rowIndex);
+                    if (!list.isEmpty()) {
+                        int elemIndex = cartesianStrides != null
+                                ? (rowIndex / cartesianStrides[listIdx]) % list.size()
+                                : rowIndex;
+                        if (elemIndex < list.size()) {
+                            element = list.get(elemIndex);
+                        }
                     }
 
                     // 提取元素的字段值
@@ -266,17 +286,14 @@ public class ListEntityExpander {
      * 计算展开行数
      *
      * @param listFieldValues List 字段值列表
-     * @param metadata        元数据
+     * @param strategy        多 List 展开策略
      * @return 展开行数
      */
-    private static int calculateExpandedRowCount(List<ListFieldValue> listFieldValues, ListExpandMetadata metadata) {
+    private static int calculateExpandedRowCount(List<ListFieldValue> listFieldValues,
+                                                 FlattenList.MultiListStrategy strategy) {
         if (listFieldValues.isEmpty()) {
             return 1;
         }
-
-        // 获取第一个 List 的策略（假设所有 List 使用相同策略）
-        FlattenList.MultiListStrategy strategy = listFieldValues.get(0).getListFieldInfo()
-                .getAnnotation().multiListStrategy();
 
         switch (strategy) {
             case MAX_LENGTH:

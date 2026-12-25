@@ -79,12 +79,14 @@ public class CrossFieldValidators {
     }
 
     /**
-     * 跨行唯一性校验器
+     * 跨行唯一性校验器（有状态、非线程安全，每次导入应独立创建实例）
      */
     public static class UniqueValidator {
+        private static final Object NULL_SENTINEL = new Object();
+
         private final Class<?> clazz;
         private final List<UniqueCombination> annotations;
-        private final Map<String, Set<String>> seenCombinations;
+        private final Map<String, Set<List<Object>>> seenCombinations;
 
         public UniqueValidator(Class<?> clazz, List<UniqueCombination> annotations) {
             this.clazz = clazz;
@@ -115,34 +117,29 @@ public class CrossFieldValidators {
                 }
 
                 String[] fields = annotation.fields();
-                List<String> values = new ArrayList<>();
+                List<Object> combinationKey = new ArrayList<>(fields.length);
                 boolean hasNull = false;
 
                 for (String fieldName : fields) {
                     Object value = FieldAccessorCache.getFieldValue(target, fieldName);
                     if (FieldAccessorCache.isEmpty(value)) {
                         hasNull = true;
-                        break;
+                        combinationKey.add(NULL_SENTINEL);
+                    } else {
+                        String strValue = String.valueOf(value);
+                        if (annotation.ignoreCase()) {
+                            strValue = strValue.toLowerCase();
+                        }
+                        combinationKey.add(strValue);
                     }
-                    String strValue = String.valueOf(value);
-                    if (annotation.ignoreCase()) {
-                        strValue = strValue.toLowerCase();
-                    }
-                    values.add(strValue);
                 }
 
-                // 如果忽略空值且存在空值，跳过校验
+                // 仅当配置了 ignoreNull=true 且存在空值时跳过；ignoreNull=false 时空值参与唯一性比对
                 if (hasNull && annotation.ignoreNull()) {
                     continue;
                 }
 
-                if (hasNull) {
-                    continue; // 有空值无法构建组合键
-                }
-
-                String combinationKey = String.join("|", values);
-                Set<String> seen = seenCombinations.get("rule_" + i);
-
+                Set<List<Object>> seen = seenCombinations.get("rule_" + i);
                 if (!seen.add(combinationKey)) {
                     // 重复
                     String fieldNames = Arrays.stream(fields)

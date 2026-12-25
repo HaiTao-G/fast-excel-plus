@@ -23,8 +23,10 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public class FieldAccessorCache {
 
-    private static final Map<String, MethodHandle> ACCESSOR_CACHE = new ConcurrentHashMap<>();
-    private static final Map<String, Field> FIELD_CACHE = new ConcurrentHashMap<>();
+    private static final Object MISSING = new Object();
+    // 按 Class<?> 实例而非类名字符串索引，避免多 ClassLoader 同名类碰撞
+    private static final Map<Class<?>, Map<String, Object>> ACCESSOR_CACHE = new ConcurrentHashMap<>();
+    private static final Map<Class<?>, Map<String, Object>> FIELD_CACHE = new ConcurrentHashMap<>();
     private static final MethodHandles.Lookup LOOKUP = MethodHandles.lookup();
 
     private FieldAccessorCache() {
@@ -42,15 +44,19 @@ public class FieldAccessorCache {
             return null;
         }
 
-        String key = obj.getClass().getName() + "#" + fieldName;
-        MethodHandle handle = ACCESSOR_CACHE.computeIfAbsent(key, k -> createMethodHandle(obj.getClass(), fieldName));
+        Class<?> clazz = obj.getClass();
+        Map<String, Object> classAccessors = ACCESSOR_CACHE.computeIfAbsent(clazz, k -> new ConcurrentHashMap<>());
+        Object cached = classAccessors.computeIfAbsent(fieldName, name -> {
+            MethodHandle mh = createMethodHandle(clazz, name);
+            return mh != null ? mh : MISSING;
+        });
 
-        if (handle == null) {
+        if (cached == MISSING) {
             return null;
         }
 
         try {
-            return handle.invoke(obj);
+            return ((MethodHandle) cached).invoke(obj);
         } catch (Throwable e) {
             throw new RuntimeException("Failed to get field value: " + fieldName, e);
         }
@@ -64,8 +70,15 @@ public class FieldAccessorCache {
      * @return 字段对象
      */
     public static Field getField(Class<?> clazz, String fieldName) {
-        String key = clazz.getName() + "#" + fieldName;
-        return FIELD_CACHE.computeIfAbsent(key, k -> findField(clazz, fieldName));
+        if (clazz == null) {
+            return null;
+        }
+        Map<String, Object> classFields = FIELD_CACHE.computeIfAbsent(clazz, k -> new ConcurrentHashMap<>());
+        Object cached = classFields.computeIfAbsent(fieldName, name -> {
+            Field f = findField(clazz, name);
+            return f != null ? f : MISSING;
+        });
+        return cached == MISSING ? null : (Field) cached;
     }
 
     /**

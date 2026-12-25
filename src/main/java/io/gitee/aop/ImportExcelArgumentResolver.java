@@ -65,20 +65,29 @@ public class ImportExcelArgumentResolver implements HandlerMethodArgumentResolve
         }
 
         ImportExcel importExcel = parameter.getParameterAnnotation(ImportExcel.class);
-        assert importExcel != null;
+        if (importExcel == null) {
+            throw new IllegalStateException("Missing @ImportExcel annotation on parameter: " + parameter.getParameterName());
+        }
 
         Class<?> excelModelClass = ResolvableType.forMethodParameter(parameter).getGeneric(0).resolve();
-        assert excelModelClass != null;
+        if (excelModelClass == null) {
+            throw new IllegalArgumentException(
+                    "@ImportExcel List parameter must declare a concrete generic element type: " + parameter);
+        }
 
         MultipartRequest multipartRequest = webRequest.getNativeRequest(MultipartRequest.class);
         InputStream inputStream;
         if (multipartRequest != null) {
             MultipartFile file = multipartRequest.getFile(importExcel.fileName());
-            assert file != null;
+            if (file == null) {
+                throw new IllegalArgumentException("Missing multipart file parameter: " + importExcel.fileName());
+            }
             inputStream = file.getInputStream();
         } else {
             Object rawRequest = webRequest.getNativeRequest();
-            assert rawRequest != null;
+            if (rawRequest == null) {
+                throw new IllegalStateException("No native HttpServletRequest available");
+            }
             inputStream = ServletBridge.getInputStream(rawRequest);
         }
 
@@ -100,8 +109,8 @@ public class ImportExcelArgumentResolver implements HandlerMethodArgumentResolve
         ExcelImportEngine engine = excelImportEngine != null
                 ? excelImportEngine : FastExcelPlus.getDefaultImportEngine();
         ImportResult<?> result;
-        try {
-            result = engine.importExcel(inputStream, config);
+        try (InputStream in = inputStream) {
+            result = engine.importExcel(in, config);
         } finally {
             ExcelMappingContext.clear();
         }

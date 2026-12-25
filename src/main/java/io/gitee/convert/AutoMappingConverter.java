@@ -81,7 +81,12 @@ public class AutoMappingConverter<T> implements Converter<T> {
             return (T) delegateReadConverter.convertToJavaData(context);
         }
         String text = MappingTypeConverter.extractCellText(context.getReadCellData());
-        return (T) MappingTypeConverter.convertToTargetType(text, javaType);
+        Object converted = MappingTypeConverter.convertToTargetType(text, javaType);
+        if (converted != null && !javaType.isPrimitive() && !javaType.isInstance(converted)) {
+            throw new IllegalArgumentException(
+                    "No converter found to convert [" + text + "] to " + javaType.getName());
+        }
+        return (T) converted;
     }
 
     @Override

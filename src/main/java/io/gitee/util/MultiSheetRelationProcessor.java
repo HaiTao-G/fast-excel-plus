@@ -180,10 +180,9 @@ public class MultiSheetRelationProcessor {
 		RelatedSheet annotation = relationInfo.annotation;
 		field.setAccessible(true);
 
-		// 收集所有关联数据
+		// 收集所有关联数据，并记录每个主表行对应的关联表起始行号（0 是表头，数据从第 1 行开始）
 		List<Object> allRelatedData = new ArrayList<>();
-		Map<Object, Integer> relationKeyToRowMap = new HashMap<>();
-		Map<Integer, Integer> mainRowToItemCount = new HashMap<>(); // 主表行号 -> 关联数据数量
+		Map<Integer, int[]> mainRowToRelationMeta = new LinkedHashMap<>(); // 主表行号 -> [关联数量, 关联表起始行号]
 
 		for (int i = 0; i < mainData.size(); i++) {
 			T mainItem = mainData.get(i);
@@ -194,18 +193,9 @@ public class MultiSheetRelationProcessor {
 				int itemCount = collection.size();
 
 				if (itemCount > 0) {
-					// 记录主表行号对应的关联数据数量
-					mainRowToItemCount.put(i, itemCount);
-
-					for (Object item : collection) {
-						allRelatedData.add(item);
-					}
-
-					// 记录关联关系（用于创建超链接）
-					Object relationKeyValue = getRelationKeyValue(mainItem, annotation.relationKey());
-					if (relationKeyValue != null) {
-						relationKeyToRowMap.put(relationKeyValue, i + 1); // +1 是因为 Excel 行号从 1 开始（0 是表头）
-					}
+					int relatedStartRow = allRelatedData.size() + 1;
+					mainRowToRelationMeta.put(i, new int[] { itemCount, relatedStartRow });
+					allRelatedData.addAll(collection);
 				}
 			}
 		}
@@ -228,11 +218,12 @@ public class MultiSheetRelationProcessor {
 
 		log.info("Exported {} items to related sheet: {}", allRelatedData.size(), annotation.sheetName());
 
-		// 创建超链接信息（如果启用）
+		// 创建超链接信息（如果启用，定位到该主表行对应明细在关联 Sheet 中的首行）
 		if (annotation.createHyperlink()) {
-			for (Map.Entry<Integer, Integer> entry : mainRowToItemCount.entrySet()) {
+			for (Map.Entry<Integer, int[]> entry : mainRowToRelationMeta.entrySet()) {
 				int mainRowIndex = entry.getKey() + 1; // Excel 行号（0 是表头，数据从第 1 行开始）
-				int itemCount = entry.getValue();
+				int itemCount = entry.getValue()[0];
+				int relatedStartRow = entry.getValue()[1];
 
 				// 生成超链接文本
 				String linkText = annotation.hyperlinkText();
@@ -242,8 +233,7 @@ public class MultiSheetRelationProcessor {
 
 				// 创建超链接信息
 				HyperlinkInfo hyperlinkInfo = new HyperlinkInfo(mainSheetName, annotation.sheetName(), mainRowIndex,
-						relationInfo.columnIndex, 1, // 跳转到关联表的第 1 行（表头下方）
-						linkText);
+						relationInfo.columnIndex, relatedStartRow, linkText);
 				hyperlinks.add(hyperlinkInfo);
 			}
 
@@ -251,21 +241,6 @@ public class MultiSheetRelationProcessor {
 		}
 
 		return hyperlinks;
-	}
-
-	/**
-	 * 获取关联键的值
-	 */
-	private static Object getRelationKeyValue(Object obj, String fieldName) {
-		try {
-			Field field = obj.getClass().getDeclaredField(fieldName);
-			field.setAccessible(true);
-			return field.get(obj);
-		}
-		catch (Exception e) {
-			log.error("Failed to get relation key value: {}", fieldName, e);
-			return null;
-		}
 	}
 
 	/**

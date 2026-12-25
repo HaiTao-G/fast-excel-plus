@@ -3,6 +3,7 @@ package io.gitee.handle;
 import cn.idev.excel.write.handler.WorkbookWriteHandler;
 import cn.idev.excel.write.metadata.holder.WriteWorkbookHolder;
 import io.gitee.annotation.ExcelWatermark;
+import io.gitee.programmatic.WatermarkConfig;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.poi.ss.usermodel.*;
 import org.apache.poi.xssf.streaming.SXSSFWorkbook;
@@ -36,15 +37,19 @@ public class ExcelWatermarkWriteHandler implements WorkbookWriteHandler {
     private static final DateTimeFormatter TIME_FMT = DateTimeFormatter.ofPattern("HH:mm:ss");
     private static final DateTimeFormatter DATETIME_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
-    private final ExcelWatermark watermark;
+    private final WatermarkConfig watermark;
 
     public ExcelWatermarkWriteHandler(ExcelWatermark watermark) {
+        this(WatermarkConfig.fromAnnotation(watermark));
+    }
+
+    public ExcelWatermarkWriteHandler(WatermarkConfig watermark) {
         this.watermark = watermark;
     }
 
     @Override
     public void afterWorkbookDispose(WriteWorkbookHolder writeWorkbookHolder) {
-        if (watermark == null || !watermark.enabled() || watermark.text() == null || watermark.text().isEmpty()) {
+        if (watermark == null || !watermark.isEnabled() || watermark.getText() == null || watermark.getText().isEmpty()) {
             return;
         }
 
@@ -73,7 +78,7 @@ public class ExcelWatermarkWriteHandler implements WorkbookWriteHandler {
                 addWatermarkToSheet(xssfSheet, sourceSheet, pictureIdx);
             }
 
-            log.info("Successfully added watermark to Excel: {}", watermark.text());
+            log.info("Successfully added watermark to Excel: {}", watermark.getText());
         } catch (Exception e) {
             log.error("Failed to add watermark to Excel", e);
         }
@@ -95,8 +100,8 @@ public class ExcelWatermarkWriteHandler implements WorkbookWriteHandler {
             }
         }
 
-        int startRow = Math.max(0, watermark.startRow());
-        int startCol = Math.max(0, watermark.startColumn());
+        int startRow = Math.max(0, watermark.getStartRow());
+        int startCol = Math.max(0, watermark.getStartColumn());
         int endRow = Math.max(lastRowNum, startRow + 50);
         int endCol = Math.max(lastColNum, startCol + 20);
 
@@ -107,14 +112,14 @@ public class ExcelWatermarkWriteHandler implements WorkbookWriteHandler {
     }
 
     private BufferedImage createWatermarkImage() {
-        Color color = parseColor(watermark.color());
-        double clampedOpacity = Math.max(0.0, Math.min(1.0, watermark.opacity()));
+        Color color = parseColor(watermark.getColor());
+        double clampedOpacity = Math.max(0.0, Math.min(1.0, watermark.getOpacity()));
         Color watermarkColor = new Color(color.getRed(), color.getGreen(), color.getBlue(),
                 (int) Math.round(clampedOpacity * 255));
 
-        int fontSize = Math.max(8, watermark.fontSize());
-        Font font = new Font(watermark.fontName(), Font.BOLD, fontSize);
-        String text = processWatermarkText(watermark.text());
+        int fontSize = Math.max(8, watermark.getFontSize());
+        Font font = new Font(watermark.getFontName(), Font.BOLD, fontSize);
+        String text = processWatermarkText(watermark.getText());
 
         int textWidth;
         int textHeight;
@@ -129,14 +134,14 @@ public class ExcelWatermarkWriteHandler implements WorkbookWriteHandler {
             tempG2d.dispose();
         }
 
-        double radians = Math.toRadians(watermark.rotation());
+        double radians = Math.toRadians(watermark.getRotation());
         int cellWidth = (int) Math.abs(textWidth * Math.cos(radians))
                 + (int) Math.abs(textHeight * Math.sin(radians)) + 100;
         int cellHeight = (int) Math.abs(textWidth * Math.sin(radians))
                 + (int) Math.abs(textHeight * Math.cos(radians)) + 100;
 
-        int hSpacing = Math.max(0, watermark.horizontalSpacing());
-        int vSpacing = Math.max(0, watermark.verticalSpacing());
+        int hSpacing = Math.max(0, watermark.getHorizontalSpacing());
+        int vSpacing = Math.max(0, watermark.getVerticalSpacing());
         BufferedImage image = new BufferedImage(
                 Math.max(1, cellWidth * 3 + hSpacing * 2),
                 Math.max(1, cellHeight * 3 + vSpacing * 2),
