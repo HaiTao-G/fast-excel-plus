@@ -15,7 +15,10 @@ import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 
 /**
- * 功能: java8 时间转换
+ * {@link LocalDate} 与 Excel 字符串单元格双向转换器
+ * <p>
+ * 支持自定义 {@code @DateTimeFormat} 格式，未指定格式时默认按 {@code yyyy-MM-dd} 解析与格式化，并兼容单数字月/日（如 {@code 2026-1-5}）自动补零。
+ * </p>
  *
  * @author HaiTao_G
  * @version 1.0
@@ -23,20 +26,25 @@ import java.time.format.DateTimeFormatter;
  */
 public enum LocalDateStringConverter implements Converter<LocalDate> {
     /**
-     * 实例
+     * 单例实例
      */
     INSTANCE;
 
+    /** 绑定 {@link LocalDate} 类型 */
     @Override
     public Class supportJavaTypeKey() {
         return LocalDate.class;
     }
 
+    /** 对应 Excel 字符串单元格 */
     @Override
     public CellDataTypeEnum supportExcelTypeKey() {
         return CellDataTypeEnum.STRING;
     }
 
+    /**
+     * 导入时：将日期字符串解析为 {@link LocalDate}
+     */
     @Override
     public LocalDate convertToJavaData(ReadCellData cellData, ExcelContentProperty contentProperty,
                                        GlobalConfiguration globalConfiguration) throws ParseException {
@@ -58,6 +66,9 @@ public enum LocalDateStringConverter implements Converter<LocalDate> {
         }
     }
 
+    /**
+     * 导出时：将 {@link LocalDate} 格式化为日期字符串写入单元格
+     */
     @Override
     public WriteCellData<String> convertToExcelData(LocalDate value, ExcelContentProperty contentProperty,
                                                     GlobalConfiguration globalConfiguration) {

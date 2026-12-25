@@ -312,7 +312,7 @@ const features: FeatureItem[] = [
   {
     title: 'Excel 工作簿加密保护',
     category: 'security',
-    badge: 'password / @ExcelEncryption',
+    badge: 'password / ExcelEncryptionUtil',
     icon: '🔐',
     desc: '导出时自动加密保护工作簿，导入时配合 password() 安全解密读取',
     link: '/advanced/encryption',
@@ -328,13 +328,22 @@ const features: FeatureItem[] = [
     keywords: ['脱敏', '隐私', '手机号', '身份证', 'Desensitize'],
   },
   {
+    title: '枚举与 Map 统一双向映射',
+    category: 'security',
+    badge: '@ExcelEnum / @ExcelMap',
+    icon: '🔄',
+    desc: '免写 converter 自动完成枚举、静态键值、运行时动态 Map 及 Provider 双向转换与跨类型还原',
+    link: '/advanced/enum-map-mapping',
+    keywords: ['枚举', 'enum', 'map', 'ExcelEnum', 'ExcelMap', 'ExcelEnumValue', '映射', '转换'],
+  },
+  {
     title: '字典值 / 标签双向转换',
     category: 'security',
     badge: '@ExcelDict',
     icon: '📖',
-    desc: '导出自动将状态码转为中文标签，导入自动反向还原为枚举/字典码，支持对接 DB/Redis',
+    desc: '免写 converter 自动将字典码转为中文标签、导入反向还原，支持多值分隔符与对接 DB/Redis',
     link: '/advanced/dict-conversion',
-    keywords: ['字典', '枚举', '转换', 'dict', 'ExcelDict'],
+    keywords: ['字典', '转换', 'dict', 'ExcelDict'],
   },
   {
     title: '多语言表头国际化',

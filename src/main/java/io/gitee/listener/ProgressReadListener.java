@@ -74,6 +74,9 @@ public class ProgressReadListener<T> extends AnalysisEventListener<T> {
         this.interval = interval;
     }
 
+    /**
+     * 解析表头时预估总数据行数、触发进度 {@code onStart} 并委托给底层监听器处理表头
+     */
     @Override
     public void invokeHead(Map<Integer, ReadCellData<?>> headMap, AnalysisContext context) {
         // 获取 Sheet 名称
@@ -103,6 +106,9 @@ public class ProgressReadListener<T> extends AnalysisEventListener<T> {
         }
     }
 
+    /**
+     * 每读取一行数据更新进度百分比（按 0.5% 步进或行数间隔触发 {@code onProgress}）并转发给底层监听器
+     */
     @Override
     public void invoke(T data, AnalysisContext context) {
         try {
@@ -150,6 +156,9 @@ public class ProgressReadListener<T> extends AnalysisEventListener<T> {
         }
     }
 
+    /**
+     * 读取完成时推送 100% 进度与 {@code onComplete} 通知，并调用底层监听器收尾
+     */
     @Override
     public void doAfterAllAnalysed(AnalysisContext context) {
         try {
@@ -172,6 +181,9 @@ public class ProgressReadListener<T> extends AnalysisEventListener<T> {
         }
     }
 
+    /**
+     * 读取发生异常时通知进度监听器的 {@code onError} 并转发给底层监听器
+     */
     @Override
     public void onException(Exception exception, AnalysisContext context) throws Exception {
         log.error("Error during Excel import", exception);
@@ -185,6 +197,9 @@ public class ProgressReadListener<T> extends AnalysisEventListener<T> {
         }
     }
 
+    /**
+     * 判断是否继续读取下一行（透传底层监听器控制）
+     */
     @Override
     public boolean hasNext(AnalysisContext context) {
         if (delegate != null) {

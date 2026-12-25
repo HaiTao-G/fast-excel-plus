@@ -35,10 +35,16 @@ public class ErrorMessage {
      */
     private Set<FieldError> fieldErrors = new HashSet<>();
 
+    /**
+     * 使用多条错误文本集合构造错误消息
+     */
     public ErrorMessage(Set<String> errors) {
         this.errors = errors;
     }
 
+    /**
+     * 使用单条错误文本构造错误消息
+     */
     public ErrorMessage(String error) {
         HashSet<String> objects = new HashSet<>();
         objects.add(error);

@@ -11,13 +11,19 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * 功能:
+ * 单 Sheet 声明式导出写入处理器
+ * <p>
+ * 负责处理 {@code @ExportExcel} 控制器方法返回的普通单层 {@code List<?>}（含空列表导出仅表头的场景）。
+ * </p>
  *
  * @author HaiTao_G
  * @version 1.0
  * @since 2021/3/29
  */
 public class SingleSheetWriteHandler extends AbstractSheetWriteHandler {
+    /**
+     * 构造单 Sheet 写入处理器
+     */
     public SingleSheetWriteHandler(ExcelConfigProperties configProperties,
                                    ObjectProvider<List<Converter<?>>> converterProvider, WriterBuilderEnhancer excelWriterBuilderEnhance) {
         super(configProperties, converterProvider, excelWriterBuilderEnhance);
@@ -41,6 +47,9 @@ public class SingleSheetWriteHandler extends AbstractSheetWriteHandler {
         }
     }
 
+    /**
+     * 将单层数据列表包装为单 Sheet 数据集合并委托给 {@link io.gitee.programmatic.ExcelExportEngine} 写出
+     */
     @Override
     public void write(Object obj, Object response, ExportExcel responseExcel) {
         List<?> eleList = (List<?>) obj;

@@ -39,14 +39,23 @@ public class ExcelWatermarkWriteHandler implements WorkbookWriteHandler {
 
     private final WatermarkConfig watermark;
 
+    /**
+     * 使用 {@link ExcelWatermark} 注解构造水印写入处理器
+     */
     public ExcelWatermarkWriteHandler(ExcelWatermark watermark) {
         this(WatermarkConfig.fromAnnotation(watermark));
     }
 
+    /**
+     * 使用编程式 {@link WatermarkConfig} 构造水印写入处理器
+     */
     public ExcelWatermarkWriteHandler(WatermarkConfig watermark) {
         this.watermark = watermark;
     }
 
+    /**
+     * 工作簿写出结束前渲染一次透明平铺水印 PNG 并挂载到所有 XSSFSheet
+     */
     @Override
     public void afterWorkbookDispose(WriteWorkbookHolder writeWorkbookHolder) {
         if (watermark == null || !watermark.isEnabled() || watermark.getText() == null || watermark.getText().isEmpty()) {

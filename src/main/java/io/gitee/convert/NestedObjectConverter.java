@@ -54,11 +54,13 @@ public class NestedObjectConverter implements Converter<Object> {
      */
     private static final Pattern DIRECT_ACCESS_PATTERN = Pattern.compile("^\\[([^\\]]+)\\]$");
 
+    /** 支持任意嵌套对象、List 或 Map 字段类型 */
     @Override
     public Class<?> supportJavaTypeKey() {
         return Object.class;
     }
 
+    /** 嵌套属性提取结果以字符串类型读写 */
     @Override
     public CellDataTypeEnum supportExcelTypeKey() {
         return CellDataTypeEnum.STRING;

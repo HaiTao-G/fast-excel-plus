@@ -19,11 +19,13 @@ public class MutualExclusiveRule implements CrossValidationRule {
     private final String fieldName;
     private final MutualExclusive annotation;
 
+    /** 构造基于 {@link MutualExclusive} 注解的多字段互斥非空校验规则 */
     public MutualExclusiveRule(String fieldName, MutualExclusive annotation) {
         this.fieldName = fieldName;
         this.annotation = annotation;
     }
 
+    /** 当当前字段非空时，校验所有声明互斥的字段均必须为空 */
     @Override
     public List<FieldError> validate(Object target, Class<?>... groups) {
         List<FieldError> errors = new ArrayList<>();
@@ -61,6 +63,7 @@ public class MutualExclusiveRule implements CrossValidationRule {
         return errors;
     }
 
+    /** 获取当前规则所属的校验分组 */
     @Override
     public Class<?>[] getGroups() {
         return annotation.groups();

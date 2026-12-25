@@ -26,10 +26,17 @@ import java.util.regex.Pattern;
 @Slf4j
 public final class FieldMappingMeta {
 
+    /**
+     * 字段映射来源类型
+     */
     public enum Kind {
+        /** 枚举映射（@ExcelEnum 或 ExcelEnumValue） */
         ENUM,
+        /** 注解内联静态键值对映射（@ExcelMap({"1=是", "0=否"})） */
         STATIC_MAP,
+        /** 运行时上下文或 Provider 动态映射（@ExcelMap(key = "...", provider = ...)） */
         DYNAMIC_MAP,
+        /** 全局字典服务映射（@ExcelDict） */
         DICT
     }
 

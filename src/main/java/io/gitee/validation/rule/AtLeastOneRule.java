@@ -20,10 +20,12 @@ public class AtLeastOneRule implements CrossValidationRule {
 
     private final AtLeastOne annotation;
 
+    /** 构造基于 {@link AtLeastOne} 注解的多字段最少必填数校验规则 */
     public AtLeastOneRule(AtLeastOne annotation) {
         this.annotation = annotation;
     }
 
+    /** 校验指定的一组字段中至少有 {@code min} 个字段非空 */
     @Override
     public List<FieldError> validate(Object target, Class<?>... groups) {
         List<FieldError> errors = new ArrayList<>();
@@ -60,6 +62,7 @@ public class AtLeastOneRule implements CrossValidationRule {
         return errors;
     }
 
+    /** 获取当前规则所属的校验分组 */
     @Override
     public Class<?>[] getGroups() {
         return annotation.groups();

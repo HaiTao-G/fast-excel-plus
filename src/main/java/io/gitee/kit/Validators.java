@@ -159,12 +159,24 @@ public final class Validators {
         }
     }
 
+    /**
+     * 单条 Bean Validation 约束违例结果（屏蔽 javax / jakarta 差异）
+     */
     @Getter
     @EqualsAndHashCode
     @AllArgsConstructor
     public static final class Violation {
+        /**
+         * 触发违例的字段属性路径
+         */
         private final String propertyPath;
+        /**
+         * 校验失败提示消息
+         */
         private final String message;
+        /**
+         * 约束注解简称（如 NotBlank、Email、Min）
+         */
         private final String errorType;
     }
 

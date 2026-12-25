@@ -52,6 +52,9 @@ import java.util.List;
 @EnableConfigurationProperties(ExcelConfigProperties.class)
 public class ExportExcelAutoConfiguration {
 
+    /**
+     * Servlet Web 环境专属 MVC 配置（仅在存在 Spring MVC 时生效）
+     */
     @Configuration(proxyBeanMethods = false)
     @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
     @ConditionalOnClass(RequestMappingHandlerAdapter.class)
@@ -71,18 +74,27 @@ public class ExportExcelAutoConfiguration {
             this.importExcelArgumentResolverProvider = importExcelArgumentResolverProvider;
         }
 
+        /**
+         * 注册默认 SpEL 动态文件名解析器
+         */
         @Bean
         @ConditionalOnMissingBean
         public NameProcessor nameProcessor() {
             return new NameSpelExpressionProcessor();
         }
 
+        /**
+         * 注册 @ExportExcel 动态文件名解析切面
+         */
         @Bean
         @ConditionalOnMissingBean
         public DynamicNameAspect dynamicNameAspect(NameProcessor nameProcessor) {
             return new DynamicNameAspect(nameProcessor);
         }
 
+        /**
+         * 注册多 Sheet（嵌套 List 返回值）写入处理器
+         */
         @Bean
         @ConditionalOnMissingBean
         @Order(1)
@@ -92,6 +104,9 @@ public class ExportExcelAutoConfiguration {
             return new ManySheetWriteHandler(configProperties, converterProvider, writerBuilderEnhancer);
         }
 
+        /**
+         * 注册单 Sheet（普通 List 返回值）写入处理器
+         */
         @Bean
         @ConditionalOnMissingBean
         @Order(2)
@@ -101,12 +116,18 @@ public class ExportExcelAutoConfiguration {
             return new SingleSheetWriteHandler(configProperties, converterProvider, writerBuilderEnhancer);
         }
 
+        /**
+         * 注册 @ExportExcel 控制器返回值处理器
+         */
         @Bean
         @ConditionalOnMissingBean
         public ExportExcelReturnValueHandler responseExcelReturnValueHandler(List<SheetWriteHandler> sheetWriteHandlerList) {
             return new ExportExcelReturnValueHandler(sheetWriteHandlerList);
         }
 
+        /**
+         * 注册 @ImportExcel 控制器方法参数解析器
+         */
         @Bean
         @ConditionalOnMissingBean
         public ImportExcelArgumentResolver importExcelArgumentResolver() {

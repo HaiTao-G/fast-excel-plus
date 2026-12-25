@@ -33,14 +33,23 @@ public class MergeCellWriteHandler implements RowWriteHandler, SheetWriteHandler
     private final Class<?> defaultDataClass;
     private final Map<String, SheetMergeState> sheetStates = new LinkedHashMap<>();
 
+    /**
+     * 构造自动合并单元格写处理器（运行期按各 Sheet 的实体类解析 {@link ExcelMerge}）
+     */
     public MergeCellWriteHandler() {
         this(null);
     }
 
+    /**
+     * 使用指定实体类构造自动合并单元格写处理器
+     */
     public MergeCellWriteHandler(Class<?> dataClass) {
         this.defaultDataClass = dataClass;
     }
 
+    /**
+     * Sheet 创建后初始化该 Sheet 需要跟踪与合并的列及 {@code dependOn} 依赖列索引
+     */
     @Override
     public void afterSheetCreate(WriteWorkbookHolder writeWorkbookHolder, WriteSheetHolder writeSheetHolder) {
         Class<?> clazz = writeSheetHolder.getClazz() != null ? writeSheetHolder.getClazz() : defaultDataClass;
@@ -48,12 +57,15 @@ public class MergeCellWriteHandler implements RowWriteHandler, SheetWriteHandler
         if (clazz == null || sheet == null) {
             return;
         }
-        SheetMergeState state = buildSheetState(sheet, clazz);
+        SheetMergeState state = buildSheetState(writeSheetHolder, sheet, clazz);
         if (!state.mergeColumnMap.isEmpty()) {
             sheetStates.put(sheet.getSheetName(), state);
         }
     }
 
+    /**
+     * 每行数据写出后提取待合并列及其依赖列的文本值，避免 SXSSF 流式刷盘后无法回读早期行
+     */
     @Override
     public void afterRowDispose(WriteSheetHolder writeSheetHolder, WriteTableHolder writeTableHolder,
                                 Row row, Integer relativeRowIndex, Boolean isHead) {
@@ -86,6 +98,9 @@ public class MergeCellWriteHandler implements RowWriteHandler, SheetWriteHandler
         }
     }
 
+    /**
+     * 工作簿写出结束前对所有跟踪的 Sheet 执行连续相同值区域合并
+     */
     @Override
     public void afterWorkbookDispose(WriteWorkbookHolder writeWorkbookHolder) {
         for (SheetMergeState state : sheetStates.values()) {
@@ -108,8 +123,8 @@ public class MergeCellWriteHandler implements RowWriteHandler, SheetWriteHandler
         }
     }
 
-    private SheetMergeState buildSheetState(Sheet sheet, Class<?> clazz) {
-        Map<Field, Integer> allColumns = ExcelColumnIndexResolver.resolveFieldColumnIndexes(clazz);
+    private SheetMergeState buildSheetState(WriteSheetHolder writeSheetHolder, Sheet sheet, Class<?> clazz) {
+        Map<Field, Integer> allColumns = ExcelColumnIndexResolver.resolveFieldColumnIndexes(writeSheetHolder, clazz);
         Map<String, Integer> fieldNameToCol = new HashMap<>(allColumns.size() * 2);
         for (Map.Entry<Field, Integer> entry : allColumns.entrySet()) {
             fieldNameToCol.put(entry.getKey().getName(), entry.getValue());

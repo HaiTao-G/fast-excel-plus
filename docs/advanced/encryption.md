@@ -53,7 +53,7 @@ FastExcelPlus.readSheets(inputStream)
 
 ## 方式三：使用 `ExcelEncryptionUtil` 进行高级加解密
 
-对于已生成的 `.xlsx` 文件或流，可使用 `ExcelEncryptionUtil` 指定 `ExcelEncryption.EncryptionAlgorithm.AGILE`（AES 强加密，Excel 2010+）或 `STANDARD`（标准加密，兼容所有版本），参考 `AdvancedExportController#encryptedAdvancedExport`：
+对于已生成的 `.xlsx` 文件或流，可使用 `ExcelEncryptionUtil` 指定 `ExcelEncryptionUtil.EncryptionAlgorithm.AGILE`（AES 强加密，Excel 2010+）或 `STANDARD`（标准加密，兼容所有版本）：
 
 ```java
 // 1. 使用 AGILE 算法加密到目标文件
@@ -61,7 +61,7 @@ ExcelEncryptionUtil.encryptFile(
     sourceFile,
     encryptedFile,
     password,
-    ExcelEncryption.EncryptionAlgorithm.AGILE
+    ExcelEncryptionUtil.EncryptionAlgorithm.AGILE
 );
 
 // 2. 校验文件是否已加密
@@ -75,19 +75,15 @@ ExcelEncryptionUtil.encryptStream(
     inputStream,
     outputStream,
     password,
-    ExcelEncryption.EncryptionAlgorithm.AGILE
+    ExcelEncryptionUtil.EncryptionAlgorithm.AGILE
 );
 ```
 
-## `@ExcelEncryption` 属性说明
+## `ExcelEncryptionUtil` 方法与算法说明
 
-| API | 作用 | 类型 | 默认值 |
-| :--- | :--- | :--- | :--- |
-| `password` | 加密密码（支持 SpEL 表达式，如 `${excel.password}`） | `String` | 必填 |
-| `enabled` | 是否启用加密 | `boolean` | `true` |
-| `algorithm` | 加密算法：`STANDARD`（标准加密，兼容全部 Excel 版本）、`AGILE`（AES 加密，Excel 2010+ 更安全） | `ExcelEncryption.EncryptionAlgorithm` | `EncryptionAlgorithm.STANDARD` |
-
-## `ExcelEncryptionUtil` 方法说明
+- **加密算法枚举 `ExcelEncryptionUtil.EncryptionAlgorithm`**：
+  - `STANDARD`：标准加密，兼容全部 Excel 版本
+  - `AGILE`：AES 敏捷加密（Excel 2010+，安全性更高）
 
 | API | 作用 | 类型 | 默认值 |
 | :--- | :--- | :--- | :--- |

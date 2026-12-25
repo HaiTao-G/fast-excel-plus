@@ -20,16 +20,27 @@ import java.util.List;
 @Accessors(chain = true)
 public class SheetConfig {
 
+    /** Sheet 序号（0-based，-1 表示按添加顺序递增） */
     private int sheetNo = -1;
+    /** Sheet 名称 */
     private String sheetName = "Sheet1";
+    /** 当前 Sheet 绑定的实体数据类型（用于解析表头与字段注解） */
     private Class<?> dataClass;
+    /** 当前 Sheet 待写入的数据行集合 */
     private List<?> data = new ArrayList<>();
+    /** 当前 Sheet 仅导出的字段名白名单 */
     private List<String> includes = new ArrayList<>();
+    /** 当前 Sheet 需排除的字段名黑名单 */
     private List<String> excludes = new ArrayList<>();
+    /** 是否仅导出标注了 @ExcelProperty 的字段 */
     private boolean onlyExcelProperty = false;
+    /** 是否自动合并标注了 @ExcelMerge 字段的连续相同值单元格 */
     private boolean autoMerge = false;
+    /** 数据验证规则起始行（0-based，-1 表示自动从表头下一行开始） */
     private int validationStartRow = -1;
+    /** 数据验证规则结束行（0-based，-1 表示默认覆盖至 65535 行） */
     private int validationEndRow = -1;
+    /** 当前 Sheet 专属的自定义表头生成器类型 */
     private Class<? extends HeadGenerator> headGenerateClass;
 
     /**

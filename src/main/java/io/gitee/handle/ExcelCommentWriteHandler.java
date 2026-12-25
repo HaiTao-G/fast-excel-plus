@@ -32,21 +32,30 @@ public class ExcelCommentWriteHandler implements WorkbookWriteHandler, cn.idev.e
     private final Class<?> defaultDataClass;
     private final Map<String, SheetMeta> sheetMetaMap = new LinkedHashMap<>();
 
+    /**
+     * 构造无默认实体类的批注写处理器（按各 Sheet 的实体类动态解析 {@link ExcelComment}）
+     */
     public ExcelCommentWriteHandler() {
         this(null);
     }
 
+    /**
+     * 使用默认兜底实体类构造批注写处理器
+     */
     public ExcelCommentWriteHandler(Class<?> dataClass) {
         this.defaultDataClass = dataClass;
     }
 
+    /**
+     * Sheet 创建后解析并记录当前 Sheet 需要添加表头/数据批注的列配置
+     */
     @Override
     public void afterSheetCreate(WriteWorkbookHolder writeWorkbookHolder, WriteSheetHolder writeSheetHolder) {
         Class<?> clazz = writeSheetHolder.getClazz() != null ? writeSheetHolder.getClazz() : defaultDataClass;
         if (clazz == null) {
             return;
         }
-        Map<Integer, ExcelComment> commentMap = resolveCommentMap(clazz);
+        Map<Integer, ExcelComment> commentMap = resolveCommentMap(writeSheetHolder, clazz);
         if (commentMap.isEmpty()) {
             return;
         }
@@ -55,6 +64,9 @@ public class ExcelCommentWriteHandler implements WorkbookWriteHandler, cn.idev.e
         sheetMetaMap.put(writeSheetHolder.getSheet().getSheetName(), new SheetMeta(commentMap, headerRowIdx, headRowCount));
     }
 
+    /**
+     * 工作簿数据写出完成后统一向各 XSSFSheet 添加表头批注与动态占位符数据批注
+     */
     @Override
     public void afterWorkbookDispose(WriteWorkbookHolder writeWorkbookHolder) {
         Workbook workbook = writeWorkbookHolder.getWorkbook();
@@ -70,7 +82,7 @@ public class ExcelCommentWriteHandler implements WorkbookWriteHandler, cn.idev.e
         }
 
         if (sheetMetaMap.isEmpty() && defaultDataClass != null) {
-            Map<Integer, ExcelComment> fallback = resolveCommentMap(defaultDataClass);
+            Map<Integer, ExcelComment> fallback = resolveCommentMap(null, defaultDataClass);
             if (!fallback.isEmpty()) {
                 for (int i = 0; i < xssfWorkbook.getNumberOfSheets(); i++) {
                     sheetMetaMap.put(xssfWorkbook.getSheetAt(i).getSheetName(), new SheetMeta(fallback, 0, 1));
@@ -87,9 +99,9 @@ public class ExcelCommentWriteHandler implements WorkbookWriteHandler, cn.idev.e
         }
     }
 
-    private Map<Integer, ExcelComment> resolveCommentMap(Class<?> clazz) {
+    private Map<Integer, ExcelComment> resolveCommentMap(WriteSheetHolder writeSheetHolder, Class<?> clazz) {
         Map<Integer, ExcelComment> map = new LinkedHashMap<>();
-        for (Map.Entry<Field, Integer> entry : ExcelColumnIndexResolver.resolveFieldColumnIndexes(clazz).entrySet()) {
+        for (Map.Entry<Field, Integer> entry : ExcelColumnIndexResolver.resolveFieldColumnIndexes(writeSheetHolder, clazz).entrySet()) {
             ExcelComment ann = entry.getKey().getAnnotation(ExcelComment.class);
             if (ann != null) {
                 map.put(entry.getValue(), ann);

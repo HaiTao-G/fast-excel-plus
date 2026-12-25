@@ -144,28 +144,33 @@ public class CrossValidationMetadataCache {
     }
 
     /**
-     * 校验元数据
+     * 单个实体类的跨字段校验规则与跨行唯一性规则集合
      */
     public static class CrossValidationMetadata {
         private final List<CrossValidationRule> rules = new ArrayList<>();
         private final List<UniqueCombination> uniqueCombinations = new ArrayList<>();
 
+        /** 添加一条行内跨字段校验规则 */
         public void addRule(CrossValidationRule rule) {
             rules.add(rule);
         }
 
+        /** 添加一条跨行组合唯一性约束定义 */
         public void addUniqueCombination(UniqueCombination annotation) {
             uniqueCombinations.add(annotation);
         }
 
+        /** 获取该类的全部行内跨字段校验规则 */
         public List<CrossValidationRule> getRules() {
             return rules;
         }
 
+        /** 获取该类的全部跨行组合唯一性注解列表 */
         public List<UniqueCombination> getUniqueCombinations() {
             return uniqueCombinations;
         }
 
+        /** 判断该类是否配置了任何跨字段或组合唯一性校验规则 */
         public boolean hasRules() {
             return !rules.isEmpty() || !uniqueCombinations.isEmpty();
         }

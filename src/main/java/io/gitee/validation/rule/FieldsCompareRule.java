@@ -20,10 +20,12 @@ public class FieldsCompareRule implements CrossValidationRule {
 
     private final FieldsCompare annotation;
 
+    /** 构造基于 {@link FieldsCompare} 注解的双字段大小/相等关系比较校验规则 */
     public FieldsCompareRule(FieldsCompare annotation) {
         this.annotation = annotation;
     }
 
+    /** 比较同一行内两个字段（支持数值、日期等 Comparable 类型）是否满足指定比较运算符 */
     @Override
     public List<FieldError> validate(Object target, Class<?>... groups) {
         List<FieldError> errors = new ArrayList<>();
@@ -119,6 +121,7 @@ public class FieldsCompareRule implements CrossValidationRule {
                 .build();
     }
 
+    /** 获取当前规则所属的校验分组 */
     @Override
     public Class<?>[] getGroups() {
         return annotation.groups();

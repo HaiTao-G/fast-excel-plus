@@ -98,6 +98,9 @@ public class HybridImageReadListener extends ListAnalysisEventListener<Object> {
         this.excelBytes = null;
     }
 
+    /**
+     * 逐行读取实体数据，自动从 POI Drawing 图层或单元格 Base64 文本回填 {@code @ExcelImage} 图片字段并执行校验
+     */
     @Override
     public void invoke(Object data, AnalysisContext context) {
         int physicalRowIndex = (context != null && context.readRowHolder() != null && context.readRowHolder().getRowIndex() != null)
@@ -403,6 +406,9 @@ public class HybridImageReadListener extends ListAnalysisEventListener<Object> {
         return false;
     }
 
+    /**
+     * 读取完成后释放内存中的工作簿字节缓存与图片提取器资源
+     */
     @Override
     public void doAfterAllAnalysed(AnalysisContext analysisContext) {
         log.debug("Excel read analysed, total {} records with images processed", list.size());
@@ -415,11 +421,17 @@ public class HybridImageReadListener extends ListAnalysisEventListener<Object> {
         excelBytes = null;
     }
 
+    /**
+     * 获取校验通过且已回填图片字段的实体列表
+     */
     @Override
     public List<Object> getList() {
         return list;
     }
 
+    /**
+     * 获取校验失败的行级错误列表
+     */
     @Override
     public List<ErrorMessage> getErrors() {
         return errorMessageList;

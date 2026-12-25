@@ -33,11 +33,13 @@ import java.lang.reflect.Field;
  */
 public class DesensitizeConverter implements Converter<Object> {
 
+    /** 支持任意 Java 字段类型（统一转字符串脱敏写出） */
     @Override
     public Class<?> supportJavaTypeKey() {
         return Object.class;
     }
 
+    /** 脱敏结果以字符串类型写入 Excel 单元格 */
     @Override
     public CellDataTypeEnum supportExcelTypeKey() {
         return CellDataTypeEnum.STRING;

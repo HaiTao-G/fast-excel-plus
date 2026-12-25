@@ -16,18 +16,31 @@ import lombok.experimental.Accessors;
 @Accessors(chain = true)
 public class ChartConfig {
 
+    /** 图表标题 */
     private String title = "";
+    /** 是否启用图表生成 */
     private boolean enabled = true;
+    /** 图表类型（折线图、柱状图、条形图、面积图、饼图、散点图） */
     private ChartType type = ChartType.LINE;
+    /** X 轴（分类轴）对应的实体字段名或表头名 */
     private String xAxisField = "";
+    /** Y 轴（数值系列）对应的实体字段名或表头名数组 */
     private String[] yAxisFields = {};
+    /** 图表绘制区域左上角起始行（0-based） */
     private int startRow = 0;
+    /** 图表绘制区域左上角起始列（0-based） */
     private int startColumn = 0;
+    /** 图表绘制区域右下角结束行（0-based） */
     private int endRow = 15;
+    /** 图表绘制区域右下角结束列（0-based） */
     private int endColumn = 10;
+    /** X 轴显示标题 */
     private String xAxisTitle = "";
+    /** Y 轴显示标题 */
     private String yAxisTitle = "";
+    /** 是否显示图例 */
     private boolean showLegend = true;
+    /** 图例位置 */
     private LegendPosition legendPosition = LegendPosition.BOTTOM;
 
     /**

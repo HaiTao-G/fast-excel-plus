@@ -33,11 +33,18 @@ public class ExcelChartWriteHandler implements WorkbookWriteHandler, cn.idev.exc
     private final int dataStartRow;
     private final int dataEndRow;
     private String targetSheetName;
+    private Map<Field, Integer> resolvedFieldColumns;
 
+    /**
+     * 使用 {@link ExcelChart} 注解配置构造图表写入处理器
+     */
     public ExcelChartWriteHandler(ExcelChart chartConfig, Class<?> dataClass, int dataStartRow, int dataEndRow) {
         this(ChartConfig.fromAnnotation(chartConfig), dataClass, dataStartRow, dataEndRow);
     }
 
+    /**
+     * 使用编程式 {@link ChartConfig} 构造图表写入处理器
+     */
     public ExcelChartWriteHandler(ChartConfig chartConfig, Class<?> dataClass, int dataStartRow, int dataEndRow) {
         this.chartConfig = chartConfig;
         this.dataClass = dataClass;
@@ -45,13 +52,20 @@ public class ExcelChartWriteHandler implements WorkbookWriteHandler, cn.idev.exc
         this.dataEndRow = dataEndRow;
     }
 
+    /**
+     * 记录匹配目标实体类的 Sheet 名称及其实际导出列索引映射
+     */
     @Override
     public void afterSheetCreate(WriteWorkbookHolder writeWorkbookHolder, WriteSheetHolder writeSheetHolder) {
         if (targetSheetName == null && (dataClass == null || dataClass.equals(writeSheetHolder.getClazz()))) {
             targetSheetName = writeSheetHolder.getSheet().getSheetName();
+            resolvedFieldColumns = ExcelColumnIndexResolver.resolveFieldColumnIndexes(writeSheetHolder, dataClass);
         }
     }
 
+    /**
+     * 在工作簿数据写入完成后基于数据行区间绘制 XDDF 原生图表
+     */
     @Override
     public void afterWorkbookDispose(WriteWorkbookHolder writeWorkbookHolder) {
         if (chartConfig == null || !chartConfig.isEnabled()) {
@@ -309,9 +323,11 @@ public class ExcelChartWriteHandler implements WorkbookWriteHandler, cn.idev.exc
                 return caseInsensitiveMatch;
             }
         }
-        // 2. 按实体字段名匹配
-        if (dataClass != null) {
-            Map<Field, Integer> colMap = ExcelColumnIndexResolver.resolveFieldColumnIndexes(dataClass);
+        // 2. 按实体字段名匹配（优先使用运行期裁剪后的列映射）
+        Map<Field, Integer> colMap = resolvedFieldColumns != null
+                ? resolvedFieldColumns
+                : (dataClass != null ? ExcelColumnIndexResolver.resolveFieldColumnIndexes(dataClass) : null);
+        if (colMap != null) {
             for (Map.Entry<Field, Integer> entry : colMap.entrySet()) {
                 if (fieldOrHeader.equals(entry.getKey().getName())) {
                     return entry.getValue();

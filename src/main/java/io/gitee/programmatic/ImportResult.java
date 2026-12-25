@@ -16,9 +16,17 @@ import java.util.List;
 @Getter
 public class ImportResult<T> {
 
+    /** 校验通过的有效数据行列表 */
     private final List<T> data;
+    /** 校验未通过的行级错误明细列表 */
     private final List<ErrorMessage> errors;
 
+    /**
+     * 构造导入解析结果对象
+     *
+     * @param data   校验通过的数据集合
+     * @param errors 校验错误集合
+     */
     public ImportResult(List<T> data, List<ErrorMessage> errors) {
         this.data = data != null ? data : Collections.emptyList();
         this.errors = errors != null ? errors : Collections.emptyList();

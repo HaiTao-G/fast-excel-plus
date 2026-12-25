@@ -35,6 +35,9 @@ public class ExcelValidationWriteHandler implements SheetWriteHandler {
     private final int lastRow;
     private final boolean explicitRowRange;
 
+    /**
+     * 构造数据验证写处理器（默认作用于表头下一行至 65535 行）
+     */
     public ExcelValidationWriteHandler() {
         this.defaultDataClass = null;
         this.firstRow = 1;
@@ -42,6 +45,9 @@ public class ExcelValidationWriteHandler implements SheetWriteHandler {
         this.explicitRowRange = false;
     }
 
+    /**
+     * 使用指定实体类构造数据验证写处理器（默认作用于表头下一行至 65535 行）
+     */
     public ExcelValidationWriteHandler(Class<?> dataClass) {
         this.defaultDataClass = dataClass;
         this.firstRow = 1;
@@ -49,6 +55,9 @@ public class ExcelValidationWriteHandler implements SheetWriteHandler {
         this.explicitRowRange = false;
     }
 
+    /**
+     * 使用指定实体类及自定义生效行范围（0-based）构造数据验证写处理器
+     */
     public ExcelValidationWriteHandler(Class<?> dataClass, int firstRow, int lastRow) {
         this.defaultDataClass = dataClass;
         this.firstRow = Math.max(0, firstRow);
@@ -56,13 +65,16 @@ public class ExcelValidationWriteHandler implements SheetWriteHandler {
         this.explicitRowRange = true;
     }
 
+    /**
+     * Sheet 创建后扫描字段上的 {@link ExcelValidation} 注解并向对应列写入下拉列表、数值/日期/长度区间或公式约束
+     */
     @Override
     public void afterSheetCreate(WriteWorkbookHolder writeWorkbookHolder, WriteSheetHolder writeSheetHolder) {
         Class<?> clazz = writeSheetHolder.getClazz() != null ? writeSheetHolder.getClazz() : defaultDataClass;
         if (clazz == null) {
             return;
         }
-        Map<Integer, ExcelValidation> validations = resolveValidations(clazz);
+        Map<Integer, ExcelValidation> validations = resolveValidations(writeSheetHolder, clazz);
         if (validations.isEmpty()) {
             return;
         }
@@ -111,9 +123,9 @@ public class ExcelValidationWriteHandler implements SheetWriteHandler {
         }
     }
 
-    private Map<Integer, ExcelValidation> resolveValidations(Class<?> clazz) {
+    private Map<Integer, ExcelValidation> resolveValidations(WriteSheetHolder writeSheetHolder, Class<?> clazz) {
         Map<Integer, ExcelValidation> map = new LinkedHashMap<>();
-        for (Map.Entry<Field, Integer> entry : ExcelColumnIndexResolver.resolveFieldColumnIndexes(clazz).entrySet()) {
+        for (Map.Entry<Field, Integer> entry : ExcelColumnIndexResolver.resolveFieldColumnIndexes(writeSheetHolder, clazz).entrySet()) {
             ExcelValidation ann = entry.getKey().getAnnotation(ExcelValidation.class);
             if (ann != null && ann.enabled()) {
                 map.put(entry.getValue(), ann);

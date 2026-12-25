@@ -44,19 +44,31 @@ public class CrossFieldValidationListener extends ListAnalysisEventListener<Obje
     private UniqueValidator uniqueValidator;
     private Class<?> dataClass;
 
+    /**
+     * 构造默认开启跨字段校验（无分组限制）的读取监听器
+     */
     public CrossFieldValidationListener() {
         this(true);
     }
 
+    /**
+     * 构造指定是否开启跨字段校验的读取监听器
+     */
     public CrossFieldValidationListener(boolean enableCrossValidation) {
         this(enableCrossValidation, (Class<?>[]) null);
     }
 
+    /**
+     * 构造指定跨字段校验开关与校验分组的读取监听器
+     */
     public CrossFieldValidationListener(boolean enableCrossValidation, Class<?>... validationGroups) {
         this.enableCrossValidation = enableCrossValidation;
         this.validationGroups = validationGroups;
     }
 
+    /**
+     * 逐行执行单字段 Bean Validation、行内跨字段规则校验及跨行 {@code @UniqueCombination} 唯一性校验
+     */
     @Override
     public void invoke(Object o, AnalysisContext analysisContext) {
         lineNum++;
@@ -111,16 +123,25 @@ public class CrossFieldValidationListener extends ListAnalysisEventListener<Obje
         }
     }
 
+    /**
+     * 当前 Sheet 所有数据行读取与跨字段校验完成后的回调
+     */
     @Override
     public void doAfterAllAnalysed(AnalysisContext analysisContext) {
         log.debug("Excel read analysed with cross-field validation");
     }
 
+    /**
+     * 获取所有校验通过的有效数据行列表
+     */
     @Override
     public List<Object> getList() {
         return list;
     }
 
+    /**
+     * 获取所有校验未通过的行级错误明细列表
+     */
     @Override
     public List<ErrorMessage> getErrors() {
         return errorMessageList;

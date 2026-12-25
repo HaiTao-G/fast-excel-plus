@@ -24,6 +24,9 @@ public class DefaultAnalysisEventListener extends ListAnalysisEventListener<Obje
 
     private Long lineNum = 1L;
 
+    /**
+     * 逐行接收解析后的实体对象，执行 Bean Validation 校验；通过则填充 {@link ExcelLine} 行号并加入有效列表，失败则记录行级错误
+     */
     @Override
     public void invoke(Object o, AnalysisContext analysisContext) {
         lineNum++;
@@ -47,16 +50,25 @@ public class DefaultAnalysisEventListener extends ListAnalysisEventListener<Obje
         }
     }
 
+    /**
+     * 当前 Sheet 所有数据行解析完成后的收尾回调
+     */
     @Override
     public void doAfterAllAnalysed(AnalysisContext analysisContext) {
         log.debug("Excel read analysed");
     }
 
+    /**
+     * 获取所有校验通过的有效数据行列表
+     */
     @Override
     public List<Object> getList() {
         return list;
     }
 
+    /**
+     * 获取所有校验未通过的行级错误消息列表
+     */
     @Override
     public List<ErrorMessage> getErrors() {
         return errorMessageList;

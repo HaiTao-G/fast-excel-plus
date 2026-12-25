@@ -24,12 +24,14 @@ public class CrossFieldExpressionRule implements CrossValidationRule {
     private final CrossFieldExpression annotation;
     private final Expression compiledExpression;
 
+    /** 构造基于 {@link CrossFieldExpression} 注解的只读沙箱 SpEL 跨字段校验规则 */
     public CrossFieldExpressionRule(CrossFieldExpression annotation) {
         this.annotation = annotation;
         // 预编译表达式
         this.compiledExpression = PARSER.parseExpression(annotation.expression());
     }
 
+    /** 在受限的只读属性绑定上下文中执行 SpEL 布尔表达式校验多字段逻辑约束 */
     @Override
     public List<FieldError> validate(Object target, Class<?>... groups) {
         List<FieldError> errors = new ArrayList<>();
@@ -87,6 +89,7 @@ public class CrossFieldExpressionRule implements CrossValidationRule {
                 .build();
     }
 
+    /** 获取当前规则所属的校验分组 */
     @Override
     public Class<?>[] getGroups() {
         return annotation.groups();

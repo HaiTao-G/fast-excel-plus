@@ -23,6 +23,7 @@ public class AllowedValuesIfRule implements CrossValidationRule {
     private final AllowedValuesIf annotation;
     private final Pattern compiledPattern;
 
+    /** 构造基于 {@link AllowedValuesIf} 注解的条件取值范围校验规则（预编译正则） */
     public AllowedValuesIfRule(String fieldName, AllowedValuesIf annotation) {
         this.fieldName = fieldName;
         this.annotation = annotation;
@@ -33,6 +34,7 @@ public class AllowedValuesIfRule implements CrossValidationRule {
                 : null;
     }
 
+    /** 当依赖字段条件满足时，校验目标字段值是否落在允许的枚举列表、正则或数值区间内 */
     @Override
     public List<FieldError> validate(Object target, Class<?>... groups) {
         List<FieldError> errors = new ArrayList<>();
@@ -125,6 +127,7 @@ public class AllowedValuesIfRule implements CrossValidationRule {
         return true;
     }
 
+    /** 获取当前规则所属的校验分组 */
     @Override
     public Class<?>[] getGroups() {
         return annotation.groups();

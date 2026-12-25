@@ -8,7 +8,11 @@ import cn.idev.excel.write.handler.WriteHandler;
 import java.lang.annotation.*;
 
 /**
- * 自定义注解功能:
+ * 声明式 Excel 导出注解
+ * <p>
+ * 标注在 Spring MVC Controller 方法上，自动将返回的 {@code List}（单 Sheet）或 {@code List<List<?>>}（多 Sheet）
+ * 渲染为 Excel 文件并写入 HTTP 下载响应流。支持动态文件名（SpEL）、模板填充、密码保护、自动合并、水印与图表等增强特性。
+ * </p>
  *
  * @author HaiTao_G
  * @version 1.0

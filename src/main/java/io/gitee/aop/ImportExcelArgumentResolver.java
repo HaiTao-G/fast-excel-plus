@@ -4,7 +4,6 @@ import io.gitee.annotation.ImportExcel;
 import io.gitee.annotation.ImportProgress;
 import io.gitee.kit.ServletBridge;
 import io.gitee.listener.ImportProgressListener;
-import io.gitee.mapping.ExcelMappingContext;
 import io.gitee.programmatic.ExcelImportEngine;
 import io.gitee.programmatic.FastExcelPlus;
 import io.gitee.programmatic.ImportConfig;
@@ -48,11 +47,18 @@ public class ImportExcelArgumentResolver implements HandlerMethodArgumentResolve
     @Autowired(required = false)
     private ExcelImportEngine excelImportEngine;
 
+    /**
+     * 仅支持标注了 {@link ImportExcel} 注解的控制器方法参数
+     */
     @Override
     public boolean supportsParameter(MethodParameter parameter) {
         return parameter.hasParameterAnnotation(ImportExcel.class);
     }
 
+    /**
+     * 从上传请求（MultipartFile 或原始请求体流）中读取并解析 Excel 为目标 {@code List<T>}，
+     * 同时将行级校验错误绑定至 {@link BindingResult} 及请求属性 {@code excelErrors}
+     */
     @Override
     @SneakyThrows(Exception.class)
     @SuppressWarnings({"unchecked", "rawtypes"})
@@ -111,8 +117,6 @@ public class ImportExcelArgumentResolver implements HandlerMethodArgumentResolve
         ImportResult<?> result;
         try (InputStream in = inputStream) {
             result = engine.importExcel(in, config);
-        } finally {
-            ExcelMappingContext.clear();
         }
 
         // 校验失败的数据处理 交给 BindingResult
@@ -140,6 +144,9 @@ public class ImportExcelArgumentResolver implements HandlerMethodArgumentResolve
         return BeanUtils.instantiateClass(importProgress.listener());
     }
 
+    /**
+     * 注入 Spring 应用上下文，用于按类型获取进度监听器 Bean
+     */
     @Override
     public void setApplicationContext(ApplicationContext applicationContext) throws BeansException {
         this.applicationContext = applicationContext;

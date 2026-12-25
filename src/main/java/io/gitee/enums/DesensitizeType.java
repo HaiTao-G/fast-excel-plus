@@ -106,10 +106,16 @@ public enum DesensitizeType {
         this.suffixKeep = suffixKeep;
     }
 
+    /**
+     * 获取默认保留的前缀明文字符数
+     */
     public int getPrefixKeep() {
         return prefixKeep;
     }
 
+    /**
+     * 获取默认保留的后缀明文字符数
+     */
     public int getSuffixKeep() {
         return suffixKeep;
     }

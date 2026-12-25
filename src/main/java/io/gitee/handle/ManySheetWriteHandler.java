@@ -10,13 +10,19 @@ import org.springframework.beans.factory.ObjectProvider;
 import java.util.List;
 
 /**
- * 功能:
+ * 多 Sheet 声明式导出写入处理器
+ * <p>
+ * 负责处理 {@code @ExportExcel} 控制器方法返回的嵌套 {@code List<List<?>>}，将每个子列表按顺序写入对应的 Sheet。
+ * </p>
  *
  * @author HaiTao_G
  * @version 1.0
  * @since 2021/3/29
  */
 public class ManySheetWriteHandler extends AbstractSheetWriteHandler {
+    /**
+     * 构造多 Sheet 写入处理器
+     */
     public ManySheetWriteHandler(ExcelConfigProperties configProperties,
                                  ObjectProvider<List<Converter<?>>> converterProvider, WriterBuilderEnhancer excelWriterBuilderEnhance) {
         super(configProperties, converterProvider, excelWriterBuilderEnhance);
@@ -40,6 +46,9 @@ public class ManySheetWriteHandler extends AbstractSheetWriteHandler {
         }
     }
 
+    /**
+     * 将嵌套的多 Sheet 数据列表委托给 {@link io.gitee.programmatic.ExcelExportEngine} 写出
+     */
     @Override
     @SuppressWarnings("unchecked")
     public void write(Object obj, Object response, ExportExcel responseExcel) {

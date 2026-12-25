@@ -31,6 +31,14 @@ public class ProgressWriteHandler implements RowWriteHandler, WorkbookWriteHandl
     private boolean started = false;
     private boolean completed = false;
 
+    /**
+     * 构造导出进度写入处理器
+     *
+     * @param listener  导出进度回调接口
+     * @param totalRows 预期总数据行数
+     * @param interval  触发 onProgress 的行数间隔
+     * @param sheetName 当前 Sheet 名称
+     */
     public ProgressWriteHandler(ExportProgressListener listener, int totalRows, int interval, String sheetName) {
         this.listener = listener;
         this.totalRows = Math.max(0, totalRows);
@@ -38,6 +46,9 @@ public class ProgressWriteHandler implements RowWriteHandler, WorkbookWriteHandl
         this.sheetName = sheetName;
     }
 
+    /**
+     * 每行数据写出后更新已处理行数并按间隔触发 {@code onStart} / {@code onProgress} / {@code onComplete}
+     */
     @Override
     public void afterRowDispose(WriteSheetHolder writeSheetHolder, WriteTableHolder writeTableHolder,
                                 Row row, Integer relativeRowIndex, Boolean isHead) {
@@ -66,6 +77,9 @@ public class ProgressWriteHandler implements RowWriteHandler, WorkbookWriteHandl
         }
     }
 
+    /**
+     * 工作簿关闭时兜底触发 {@code onComplete}（防止空数据或实际写出行数少于预期时遗漏完成通知）
+     */
     @Override
     public void afterWorkbookDispose(WriteWorkbookHolder writeWorkbookHolder) {
         if (listener == null || completed) {

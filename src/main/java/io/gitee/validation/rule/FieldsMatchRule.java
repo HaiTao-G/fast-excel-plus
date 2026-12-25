@@ -20,11 +20,13 @@ public class FieldsMatchRule implements CrossValidationRule {
     private final String fieldName;
     private final FieldsMatch annotation;
 
+    /** 构造基于 {@link FieldsMatch} 注解的双字段值一致性校验规则 */
     public FieldsMatchRule(String fieldName, FieldsMatch annotation) {
         this.fieldName = fieldName;
         this.annotation = annotation;
     }
 
+    /** 校验当前字段值与目标对照字段值是否一致（支持配置忽略大小写） */
     @Override
     public List<FieldError> validate(Object target, Class<?>... groups) {
         List<FieldError> errors = new ArrayList<>();
@@ -65,6 +67,7 @@ public class FieldsMatchRule implements CrossValidationRule {
         return errors;
     }
 
+    /** 获取当前规则所属的校验分组 */
     @Override
     public Class<?>[] getGroups() {
         return annotation.groups();

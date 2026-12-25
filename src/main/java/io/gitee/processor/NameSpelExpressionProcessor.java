@@ -42,6 +42,9 @@ public class NameSpelExpressionProcessor implements NameProcessor {
      */
     private static final ExpressionParser PARSER = new SpelExpressionParser();
 
+    /**
+     * 使用 SpEL 解析包含 {@code #} 的文件名表达式；若不包含 {@code #} 则原样返回
+     */
     @Override
     public String doDetermineName(Object[] args, Method method, String key) {
 

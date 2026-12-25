@@ -21,16 +21,21 @@ import java.util.List;
  */
 public class ImageListConverter implements Converter<List> {
 
+	/** 绑定 {@code List} 类型的多图字段 */
 	@Override
 	public Class<?> supportJavaTypeKey() {
 		return List.class;
 	}
 
+	/** 对应 Excel 字符串占位单元格 */
 	@Override
 	public CellDataTypeEnum supportExcelTypeKey() {
 		return CellDataTypeEnum.STRING;
 	}
 
+	/**
+	 * 导入时：返回 null 占位，实际浮动图片由 {@link io.gitee.handle.HybridImageReadListener} 提取并回填到 List 字段
+	 */
 	@Override
 	public List convertToJavaData(ReadCellData<?> cellData, ExcelContentProperty contentProperty,
 			GlobalConfiguration globalConfiguration) {
@@ -38,6 +43,9 @@ public class ImageListConverter implements Converter<List> {
 		return null;
 	}
 
+	/**
+	 * 导出时：单元格文本置空并将原始图片列表暂存于 {@link WriteCellData#setData(Object)} 供 {@link io.gitee.handle.ImageWriteHandler} 渲染
+	 */
 	@Override
 	public WriteCellData<?> convertToExcelData(List value, ExcelContentProperty contentProperty,
 			GlobalConfiguration globalConfiguration) {

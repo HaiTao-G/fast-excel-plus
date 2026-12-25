@@ -28,18 +28,30 @@ public final class ServletBridge {
     private ServletBridge() {
     }
 
+    /**
+     * 设置 HttpServletResponse 的 Content-Type（兼容 javax / jakarta）
+     */
     public static void setContentType(Object response, String contentType) {
         invoke(resolveResponse(response).setContentType, response, contentType);
     }
 
+    /**
+     * 设置 HttpServletResponse 的字符编码（兼容 javax / jakarta）
+     */
     public static void setCharacterEncoding(Object response, String encoding) {
         invoke(resolveResponse(response).setCharacterEncoding, response, encoding);
     }
 
+    /**
+     * 设置 HttpServletResponse 的响应头（兼容 javax / jakarta）
+     */
     public static void setHeader(Object response, String name, String value) {
         invoke(resolveResponse(response).setHeader, response, name, value);
     }
 
+    /**
+     * 获取 HttpServletResponse 的字节输出流（兼容 javax / jakarta）
+     */
     public static OutputStream getOutputStream(Object response) throws IOException {
         try {
             return (OutputStream) resolveResponse(response).getOutputStream.invoke(response);
@@ -57,6 +69,9 @@ public final class ServletBridge {
         }
     }
 
+    /**
+     * 获取 HttpServletRequest 的字节输入流（兼容 javax / jakarta）
+     */
     public static InputStream getInputStream(Object request) throws IOException {
         if (request == null) {
             throw new IllegalArgumentException("HttpServletRequest must not be null");

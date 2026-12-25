@@ -23,6 +23,7 @@ public class ConditionalPatternRule implements CrossValidationRule {
     private final Map<String, Pattern> compiledPatterns;
     private final Pattern defaultPattern;
 
+    /** 构造基于 {@link ConditionalPattern} 注解的条件动态正则校验规则（预编译各分支正则） */
     public ConditionalPatternRule(String fieldName, ConditionalPattern annotation) {
         this.fieldName = fieldName;
         this.annotation = annotation;
@@ -39,6 +40,7 @@ public class ConditionalPatternRule implements CrossValidationRule {
                 : null;
     }
 
+    /** 根据依赖字段当前取值选择对应的正则表达式校验目标字段格式 */
     @Override
     public List<FieldError> validate(Object target, Class<?>... groups) {
         List<FieldError> errors = new ArrayList<>();
@@ -92,6 +94,7 @@ public class ConditionalPatternRule implements CrossValidationRule {
                 .build();
     }
 
+    /** 获取当前规则所属的校验分组 */
     @Override
     public Class<?>[] getGroups() {
         return annotation.groups();

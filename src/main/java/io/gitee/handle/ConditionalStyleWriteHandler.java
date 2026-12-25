@@ -34,26 +34,35 @@ import java.util.regex.Pattern;
 public class ConditionalStyleWriteHandler implements CellWriteHandler {
 
     private final Class<?> defaultDataClass;
-    private final Map<Class<?>, Map<Integer, List<CompiledCondition>>> classStyleCache = new HashMap<>();
+    private final Map<WriteSheetHolder, Map<Integer, List<CompiledCondition>>> sheetStyleCache = new IdentityHashMap<>();
     private final Map<Workbook, Map<String, CellStyle>> workbookStyleCache = new IdentityHashMap<>();
 
+    /**
+     * 构造条件样式写处理器（运行期从 WriteSheetHolder 自动识别实体类）
+     */
     public ConditionalStyleWriteHandler() {
         this(null);
     }
 
+    /**
+     * 使用指定实体类构造条件样式写处理器
+     */
     public ConditionalStyleWriteHandler(Class<?> dataClass) {
         this.defaultDataClass = dataClass;
-        if (dataClass != null) {
-            classStyleCache.put(dataClass, resolveColumnStyles(dataClass));
-        }
     }
 
+    /**
+     * 返回处理器执行顺序（置于内置 FillStyle 之后以确保克隆到最终基础样式且不被覆盖）
+     */
     @Override
     public int order() {
         // 确保在 FastExcel 内置 FillStyleCellWriteHandler 之后执行，避免样式被覆盖且可克隆最终基础样式
         return cn.idev.excel.constant.OrderConstant.FILL_STYLE + 100;
     }
 
+    /**
+     * 单元格写入完成后按优先级匹配 {@link ConditionalStyle} 条件并即时应用缓存的合并样式
+     */
     @Override
     public void afterCellDispose(WriteSheetHolder writeSheetHolder, WriteTableHolder writeTableHolder,
                                  List<WriteCellData<?>> cellDataList, Cell cell, Head head,
@@ -66,7 +75,7 @@ public class ConditionalStyleWriteHandler implements CellWriteHandler {
             return;
         }
         Map<Integer, List<CompiledCondition>> columnMap =
-                classStyleCache.computeIfAbsent(clazz, this::resolveColumnStyles);
+                sheetStyleCache.computeIfAbsent(writeSheetHolder, holder -> resolveColumnStyles(holder, clazz));
         List<CompiledCondition> conditions = columnMap.get(cell.getColumnIndex());
         if (conditions == null || conditions.isEmpty()) {
             return;
@@ -88,9 +97,9 @@ public class ConditionalStyleWriteHandler implements CellWriteHandler {
         }
     }
 
-    private Map<Integer, List<CompiledCondition>> resolveColumnStyles(Class<?> dataClass) {
+    private Map<Integer, List<CompiledCondition>> resolveColumnStyles(WriteSheetHolder writeSheetHolder, Class<?> dataClass) {
         Map<Integer, List<CompiledCondition>> map = new HashMap<>();
-        Map<Field, Integer> colIndexes = ExcelColumnIndexResolver.resolveFieldColumnIndexes(dataClass);
+        Map<Field, Integer> colIndexes = ExcelColumnIndexResolver.resolveFieldColumnIndexes(writeSheetHolder, dataClass);
         for (Map.Entry<Field, Integer> entry : colIndexes.entrySet()) {
             ConditionalStyle conditionalStyle = entry.getKey().getAnnotation(ConditionalStyle.class);
             if (conditionalStyle != null && conditionalStyle.enabled()) {

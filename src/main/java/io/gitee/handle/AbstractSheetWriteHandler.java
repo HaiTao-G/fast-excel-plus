@@ -72,6 +72,9 @@ public abstract class AbstractSheetWriteHandler implements SheetWriteHandler, Ap
     @Autowired(required = false)
     private ExcelExportEngine excelExportEngine;
 
+    /**
+     * 校验 @ExportExcel 注解的 Sheet 配置是否合法
+     */
     @Override
     public void check(ExportExcel responseExcel) {
         if (responseExcel.sheets().length == 0) {
@@ -79,6 +82,9 @@ public abstract class AbstractSheetWriteHandler implements SheetWriteHandler, Ap
         }
     }
 
+    /**
+     * 解析下载文件名、设置 HTTP 下载响应头并触发 Excel 数据写出
+     */
     @Override
     @SneakyThrows(UnsupportedEncodingException.class)
     public void export(Object o, Object response, ExportExcel responseExcel) {
@@ -158,6 +164,9 @@ public abstract class AbstractSheetWriteHandler implements SheetWriteHandler, Ap
         return engine;
     }
 
+    /**
+     * 注入 Spring 应用上下文（用于获取进度监听器等容器 Bean）
+     */
     @Override
     public void setApplicationContext(ApplicationContext applicationContext) throws BeansException {
         this.applicationContext = applicationContext;

@@ -32,6 +32,9 @@ public class I18nHeaderCellWriteHandler implements CellWriteHandler {
      */
     private final PropertyPlaceholderHelper.PlaceholderResolver placeholderResolver;
 
+    /**
+     * 使用 Spring {@link MessageSource} 构造国际化表头处理器（按当前请求的 Locale 解析 {@code {key}} 占位符）
+     */
     public I18nHeaderCellWriteHandler(MessageSource messageSource) {
         this.messageSource = messageSource;
         this.placeholderResolver = placeholderName -> this.messageSource.getMessage(placeholderName, null,
@@ -43,6 +46,9 @@ public class I18nHeaderCellWriteHandler implements CellWriteHandler {
      */
     private final PropertyPlaceholderHelper propertyPlaceholderHelper = new PropertyPlaceholderHelper("{", "}");
 
+    /**
+     * 在创建表头单元格前将表头文本中的 {@code {messageKey}} 占位符替换为当前语种对应的文案
+     */
     @Override
     public void beforeCellCreate(WriteSheetHolder writeSheetHolder, WriteTableHolder writeTableHolder, Row row,
                                  Head head, Integer columnIndex, Integer relativeRowIndex, Boolean isHead) {

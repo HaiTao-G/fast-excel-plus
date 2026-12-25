@@ -7,7 +7,8 @@ fast-excel-plus 是基于 [FastExcel](https://github.com/apache/fesod) 的 Excel
 - **简单易用** — 通过注解即可实现 Excel 导入导出
 - **功能丰富** — 支持单/多 Sheet、模板导出、数据验证等
 - **灵活定制** — 支持自定义转换器、样式处理器
-- **字典转换** — 支持字典值与标签的自动转换
+- **统一双向映射** — 支持 `@ExcelEnum`、`ExcelEnumValue`、`@ExcelMap`（静态/动态/Provider）与 `@ExcelDict` 免写 `converter` 自动双向转换
+- **字典转换** — 支持对接全局 `DictService` 的字典值与标签自动互转
 - **数据脱敏** — 支持手机号、身份证等敏感数据脱敏
 - **国际化支持** — Excel 表头支持国际化
 - **数据验证** — 导入时自动进行数据校验

@@ -39,16 +39,20 @@ public class ImageUtils {
 	private static final int MAX_REDIRECTS = 5;
 	private static final int MAX_DOWNLOAD_BYTES = 20 * 1024 * 1024; // 20MB 上限，防内存打爆
 	private static final String DEFAULT_USER_AGENT = "Mozilla/5.0 (compatible; FastExcelPlus/2.2)";
-	private static volatile boolean allowPrivateNetwork = Boolean.getBoolean("fastexcel.image.allowPrivateNetwork");
+	private static volatile boolean allowPrivateNetwork =
+			Boolean.parseBoolean(System.getProperty("fastexcel.image.allowPrivateNetwork", "true"));
 	private static volatile SSLSocketFactory trustAllSslSocketFactory;
 
 	/**
-	 * 设置是否允许下载内网/私网地址图片（默认 false 防 SSRF；内网 MinIO/OSS 场景可显式开启）
+	 * 设置是否允许下载内网/私网地址图片（默认 true 兼容内网 MinIO/OSS；公网开放 URL 场景防 SSRF 可设为 false）
 	 */
 	public static void setAllowPrivateNetwork(boolean allow) {
 		allowPrivateNetwork = allow;
 	}
 
+	/**
+	 * 判断当前是否允许下载内网/私网地址图片
+	 */
 	public static boolean isAllowPrivateNetwork() {
 		return allowPrivateNetwork;
 	}

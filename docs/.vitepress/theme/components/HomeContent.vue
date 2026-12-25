@@ -26,8 +26,8 @@ const pillars = [
   },
   {
     icon: '🔐',
-    title: '企业级安全与数据转换',
-    desc: '内置 9 种敏感数据脱敏规则、字典码值双向转换、表头多语言国际化及工作簿加解密读写。',
+    title: '企业级安全与双向映射',
+    desc: '内置 @ExcelEnum / @ExcelMap / @ExcelDict 免 converter 统一双向转换、9 种敏感数据脱敏、表头多语言国际化及工作簿加解密。',
   },
   {
     icon: '⚡',
@@ -47,8 +47,8 @@ const checklist = [
   'JSR-380 单字段校验 + 10 种跨字段组合校验规则',
   '条件样式 @ConditionalStyle + 原生条件格式 @ConditionalFormat',
   '原生图表、防泄密水印、单元格批注、数据验证下拉框',
-  '9 种敏感数据脱敏 @Desensitize 与字典双向转换 @ExcelDict',
-  'Spring MessageSource 表头国际化与工作簿密码加解密',
+  '统一双向映射 @ExcelEnum / @ExcelMap / @ExcelDict（免写 converter）',
+  '9 种敏感数据脱敏 @Desensitize、表头国际化与工作簿密码加解密',
 ]
 
 interface CodeTab {
@@ -157,14 +157,14 @@ const depTabs: DepTab[] = [
     code: `<dependency>
     <groupId>io.gitee.haitao1997</groupId>
     <artifactId>fast-excel-plus</artifactId>
-    <version>2.1.0</version>
+    <version>2.2.0</version>
 </dependency>`,
   },
   {
     id: 'gradle',
     label: 'Gradle',
     lang: 'groovy',
-    code: `implementation 'io.gitee.haitao1997:fast-excel-plus:2.1.0'`,
+    code: `implementation 'io.gitee.haitao1997:fast-excel-plus:2.2.0'`,
   },
   {
     id: 'standalone',
@@ -248,7 +248,7 @@ function currentDepTab(): DepTab {
               <span>合并 / 样式</span>
               <span>图表 / 水印</span>
               <span>批注 / 验证</span>
-              <span>脱敏 / 字典</span>
+              <span>枚举 / Map 映射</span>
               <span>图片 / 国际化</span>
               <span>单/跨字段校验</span>
               <span>嵌套 / 展开</span>
@@ -324,7 +324,7 @@ function currentDepTab(): DepTab {
     <!-- 5. 最新版本依赖与环境要求 -->
     <section class="fep-section">
       <div class="fep-section-header">
-        <h2>最新版本 · v2.1.0</h2>
+        <h2>最新版本 · v2.2.0</h2>
         <p>选择你的构建方式，一分钟集成到项目中</p>
       </div>
 

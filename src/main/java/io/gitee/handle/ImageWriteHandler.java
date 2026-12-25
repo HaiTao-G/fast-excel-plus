@@ -39,23 +39,26 @@ public class ImageWriteHandler implements CellWriteHandler, WorkbookWriteHandler
     private static final int MAX_IMAGE_BYTES = 20 * 1024 * 1024; // 单图最大 20MB
 
     private final Class<?> defaultDataClass;
-    private final Map<Class<?>, Map<Integer, ExcelImage>> classImageCache = new HashMap<>();
+    private final Map<WriteSheetHolder, Map<Integer, ExcelImage>> sheetImageCache = new IdentityHashMap<>();
     private final Map<String, List<ImageInfo>> pendingImages = new HashMap<>();
 
+    /**
+     * 构造图片写入处理器（运行期从 WriteSheetHolder 自动识别实体类）
+     */
     public ImageWriteHandler() {
         this(null);
     }
 
+    /**
+     * 使用指定实体类构造图片写入处理器
+     */
     public ImageWriteHandler(Class<?> dataClass) {
         this.defaultDataClass = dataClass;
-        if (dataClass != null) {
-            classImageCache.put(dataClass, resolveImageColumns(dataClass));
-        }
     }
 
-    private Map<Integer, ExcelImage> resolveImageColumns(Class<?> clazz) {
+    private Map<Integer, ExcelImage> resolveImageColumns(WriteSheetHolder writeSheetHolder, Class<?> clazz) {
         Map<Integer, ExcelImage> map = new HashMap<>();
-        for (Map.Entry<Field, Integer> entry : ExcelColumnIndexResolver.resolveFieldColumnIndexes(clazz).entrySet()) {
+        for (Map.Entry<Field, Integer> entry : ExcelColumnIndexResolver.resolveFieldColumnIndexes(writeSheetHolder, clazz).entrySet()) {
             ExcelImage ann = entry.getKey().getAnnotation(ExcelImage.class);
             if (ann != null) {
                 map.put(entry.getValue(), ann);
@@ -64,6 +67,9 @@ public class ImageWriteHandler implements CellWriteHandler, WorkbookWriteHandler
         return map;
     }
 
+    /**
+     * 单元格写入完成后加载图片字节数据（URL / 本地文件 / Base64 / byte[] / List），即时撑开当前行高并暂存待绘制图片信息
+     */
     @Override
     public void afterCellDispose(WriteSheetHolder writeSheetHolder, WriteTableHolder writeTableHolder,
                                  List<WriteCellData<?>> cellDataList, Cell cell, Head head,
@@ -75,7 +81,8 @@ public class ImageWriteHandler implements CellWriteHandler, WorkbookWriteHandler
         if (clazz == null) {
             return;
         }
-        ExcelImage excelImage = classImageCache.computeIfAbsent(clazz, this::resolveImageColumns)
+        ExcelImage excelImage = sheetImageCache
+                .computeIfAbsent(writeSheetHolder, holder -> resolveImageColumns(holder, clazz))
                 .get(cell.getColumnIndex());
         if (excelImage == null) {
             return;
@@ -217,6 +224,9 @@ public class ImageWriteHandler implements CellWriteHandler, WorkbookWriteHandler
         return Base64.getMimeDecoder().decode(base64Str);
     }
 
+    /**
+     * 工作簿写出结束前统一调整图片列宽并将所有暂存图片按指定锚点模式绘制进对应 Sheet
+     */
     @Override
     public void afterWorkbookDispose(WriteWorkbookHolder writeWorkbookHolder) {
         if (pendingImages.isEmpty()) {

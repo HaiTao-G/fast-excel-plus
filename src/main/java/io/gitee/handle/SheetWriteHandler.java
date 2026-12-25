@@ -4,7 +4,10 @@ package io.gitee.handle;
 import io.gitee.annotation.ExportExcel;
 
 /**
- * 功能:
+ * 声明式导出（{@link ExportExcel}）工作表写入处理器顶层接口
+ * <p>
+ * 根据 Controller 方法返回值结构（单列表或嵌套多列表）路由并执行 HTTP 响应头设置与 Excel 写出。
+ * </p>
  *
  * @author HaiTao_G
  * @version 1.0

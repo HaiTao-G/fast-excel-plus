@@ -46,22 +46,30 @@ public class DictConverter implements Converter<Object> {
         return dictService;
     }
 
+    /** 支持任意 Java 字段类型（自动适配 String / Integer / Long 等码值类型） */
     @Override
     public Class<?> supportJavaTypeKey() {
         return Object.class;
     }
 
+    /** Excel 侧字典展示标签为字符串类型 */
     @Override
     public CellDataTypeEnum supportExcelTypeKey() {
         return CellDataTypeEnum.STRING;
     }
 
+    /**
+     * 导入时：将 Excel 单元格中的字典标签转换为目标字段类型的字典码值
+     */
     @Override
     public Object convertToJavaData(ReadCellData<?> cellData, ExcelContentProperty contentProperty,
                                     GlobalConfiguration globalConfiguration) {
         return ExcelMappingConverter.INSTANCE.convertToJavaData(cellData, contentProperty, globalConfiguration);
     }
 
+    /**
+     * 导出时：将实体字段中的字典码值转换为 Excel 展示标签
+     */
     @Override
     public WriteCellData<?> convertToExcelData(Object value, ExcelContentProperty contentProperty,
                                                GlobalConfiguration globalConfiguration) {

@@ -1,8 +1,11 @@
 package io.gitee.util;
 
 import io.gitee.annotation.RelatedSheet;
+import io.gitee.mapping.MappingConverterRegistrar;
 import cn.idev.excel.ExcelWriter;
 import cn.idev.excel.annotation.ExcelProperty;
+import cn.idev.excel.converters.Converter;
+import cn.idev.excel.write.builder.ExcelWriterSheetBuilder;
 import cn.idev.excel.write.metadata.WriteSheet;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.poi.common.usermodel.HyperlinkType;
@@ -42,22 +45,31 @@ public class MultiSheetRelationProcessor {
 	}
 
 	/**
-	 * 超链接信息（待创建）
+	 * 超链接信息（记录主表单元格到关联明细表起始行的跳转定位）
 	 */
 	public static class HyperlinkInfo {
 
+		/** 主 Sheet 名称 */
 		public String mainSheetName;
 
+		/** 关联明细 Sheet 名称 */
 		public String relatedSheetName;
 
+		/** 主表单元格行索引（0-based） */
 		public int mainRowIndex;
 
+		/** 主表单元格列索引（0-based） */
 		public int mainColIndex;
 
+		/** 关联明细表目标起始行索引（0-based） */
 		public int relatedRowIndex;
 
+		/** 单元格展示的超链接文本 */
 		public String linkText;
 
+		/**
+		 * 构造一条跨 Sheet 跳转超链接描述信息
+		 */
 		public HyperlinkInfo(String mainSheetName, String relatedSheetName, int mainRowIndex, int mainColIndex,
 				int relatedRowIndex, String linkText) {
 			this.mainSheetName = mainSheetName;
@@ -132,6 +144,14 @@ public class MultiSheetRelationProcessor {
 	 */
 	public static <T> List<HyperlinkInfo> exportWithRelations(ExcelWriter writer, List<T> mainData, String mainSheet,
 			Class<T> dataClass) {
+		return exportWithRelations(writer, mainData, mainSheet, dataClass, Collections.emptyList());
+	}
+
+	/**
+	 * 导出多 Sheet 关联数据（支持自动映射转换器与用户自定义转换器链式委托）
+	 */
+	public static <T> List<HyperlinkInfo> exportWithRelations(ExcelWriter writer, List<T> mainData, String mainSheet,
+			Class<T> dataClass, Collection<Converter<?>> customConverters) {
 		List<HyperlinkInfo> hyperlinks = new ArrayList<>();
 		List<RelationInfo> relationInfos = analyzeRelations(dataClass);
 
@@ -146,10 +166,11 @@ public class MultiSheetRelationProcessor {
 			.collect(java.util.stream.Collectors.toSet());
 
 		// 导出主数据到主 Sheet，排除关联字段
-		WriteSheet mainWriteSheet = cn.idev.excel.FastExcel.writerSheet(0, mainSheet)
+		ExcelWriterSheetBuilder mainSheetBuilder = cn.idev.excel.FastExcel.writerSheet(0, mainSheet)
 			.head(dataClass)
-			.excludeColumnFieldNames(excludeFields)
-			.build();
+			.excludeColumnFieldNames(excludeFields);
+		MappingConverterRegistrar.registerForWriteSheet(mainSheetBuilder, dataClass, customConverters);
+		WriteSheet mainWriteSheet = mainSheetBuilder.build();
 		writer.write(mainData, mainWriteSheet);
 
 		// 处理每个关联字段
@@ -157,7 +178,7 @@ public class MultiSheetRelationProcessor {
 		for (RelationInfo relationInfo : relationInfos) {
 			try {
 				List<HyperlinkInfo> sheetHyperlinks = processRelatedSheet(writer, mainData, mainSheet, relationInfo,
-						sheetIndex++);
+						sheetIndex++, customConverters);
 				hyperlinks.addAll(sheetHyperlinks);
 			}
 			catch (Exception e) {
@@ -174,7 +195,8 @@ public class MultiSheetRelationProcessor {
 	 * @return 待创建的超链接列表
 	 */
 	private static <T> List<HyperlinkInfo> processRelatedSheet(ExcelWriter writer, List<T> mainData,
-			String mainSheetName, RelationInfo relationInfo, int sheetIndex) throws Exception {
+			String mainSheetName, RelationInfo relationInfo, int sheetIndex,
+			Collection<Converter<?>> customConverters) throws Exception {
 		List<HyperlinkInfo> hyperlinks = new ArrayList<>();
 		Field field = relationInfo.field;
 		RelatedSheet annotation = relationInfo.annotation;
@@ -211,15 +233,16 @@ public class MultiSheetRelationProcessor {
 			relatedDataType = allRelatedData.get(0).getClass();
 		}
 
-		WriteSheet relatedWriteSheet = cn.idev.excel.FastExcel.writerSheet(sheetIndex, annotation.sheetName())
-			.head(relatedDataType)
-			.build();
+		ExcelWriterSheetBuilder relatedSheetBuilder = cn.idev.excel.FastExcel.writerSheet(sheetIndex, annotation.sheetName())
+			.head(relatedDataType);
+		MappingConverterRegistrar.registerForWriteSheet(relatedSheetBuilder, relatedDataType, customConverters);
+		WriteSheet relatedWriteSheet = relatedSheetBuilder.build();
 		writer.write(allRelatedData, relatedWriteSheet);
 
 		log.info("Exported {} items to related sheet: {}", allRelatedData.size(), annotation.sheetName());
 
-		// 创建超链接信息（如果启用，定位到该主表行对应明细在关联 Sheet 中的首行）
-		if (annotation.createHyperlink()) {
+		// 创建超链接信息（仅当关联字段在主表有显式列位置时创建，避免 columnIndex=-1 触发非法单元格索引）
+		if (annotation.createHyperlink() && relationInfo.columnIndex >= 0) {
 			for (Map.Entry<Integer, int[]> entry : mainRowToRelationMeta.entrySet()) {
 				int mainRowIndex = entry.getKey() + 1; // Excel 行号（0 是表头，数据从第 1 行开始）
 				int itemCount = entry.getValue()[0];

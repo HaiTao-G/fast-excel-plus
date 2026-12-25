@@ -34,12 +34,18 @@ public class ExcelHandlerConfiguration {
 
     private final ObjectProvider<List<Converter<?>>> converterProvider;
 
+    /**
+     * 注册默认的 Excel WriterBuilder/SheetBuilder 增强器
+     */
     @Bean
     @ConditionalOnMissingBean
     public WriterBuilderEnhancer writerBuilderEnhancer() {
         return new DefaultWriterBuilderEnhancer();
     }
 
+    /**
+     * 注册核心导出引擎并绑定为 {@link FastExcelPlus} 全局默认导出引擎
+     */
     @Bean
     @ConditionalOnMissingBean
     public ExcelExportEngine excelExportEngine(ApplicationContext applicationContext,
@@ -54,6 +60,9 @@ public class ExcelHandlerConfiguration {
         return engine;
     }
 
+    /**
+     * 注册核心导入引擎并绑定为 {@link FastExcelPlus} 全局默认导入引擎
+     */
     @Bean
     @ConditionalOnMissingBean
     public ExcelImportEngine excelImportEngine() {
@@ -63,6 +72,9 @@ public class ExcelHandlerConfiguration {
         return engine;
     }
 
+    /**
+     * 当容器中存在 {@link MessageSource} 时自动注册国际化表头写入处理器
+     */
     @Bean
     @ConditionalOnBean(MessageSource.class)
     @ConditionalOnMissingBean

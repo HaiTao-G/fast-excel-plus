@@ -61,10 +61,16 @@ public class ExcelImportEngine {
 
     private final List<Converter<?>> customConverters;
 
+    /**
+     * 使用全局自定义转换器列表构造导入引擎
+     */
     public ExcelImportEngine(List<Converter<?>> customConverters) {
         this.customConverters = customConverters != null ? customConverters : Collections.emptyList();
     }
 
+    /**
+     * 构造无额外自定义转换器的默认导入引擎（适用于非 Spring 纯 Java 环境）
+     */
     public ExcelImportEngine() {
         this(Collections.emptyList());
     }
@@ -102,9 +108,12 @@ public class ExcelImportEngine {
         // 4. 构建 ExcelReaderBuilder 并执行读取
         ExcelMappingContext.pushScope(config.getMappings());
         try {
+            List<Converter<?>> allConverters = collectAllReadConverters(config);
             ExcelReaderBuilder readerBuilder = createReaderBuilder(
-                    actualStream, dataClass, listener, config, needsImage, needsNestedProperty);
-            buildSheetBuilder(readerBuilder, config).doRead();
+                    actualStream, dataClass, listener, config, needsImage, needsNestedProperty, allConverters);
+            ExcelReaderSheetBuilder sheetBuilder = buildSheetBuilder(readerBuilder, config);
+            MappingConverterRegistrar.registerForReadSheet(sheetBuilder, dataClass, allConverters);
+            sheetBuilder.doRead();
 
             @SuppressWarnings("unchecked")
             List<T> dataList = (List<T>) listener.getList();
@@ -163,11 +172,15 @@ public class ExcelImportEngine {
 
         ExcelMappingContext.pushScope(config.getMappings());
         try {
+            List<Converter<?>> allConverters = collectAllReadConverters(config);
             ExcelReaderBuilder readerBuilder = createReaderBuilder(
                     inputStream, dataClass, activeListener, config,
                     hasAnnotationOnFields(dataClass, ExcelImage.class),
-                    hasAnnotationOnFields(dataClass, NestedProperty.class));
-            buildSheetBuilder(readerBuilder, config).doRead();
+                    hasAnnotationOnFields(dataClass, NestedProperty.class),
+                    allConverters);
+            ExcelReaderSheetBuilder sheetBuilder = buildSheetBuilder(readerBuilder, config);
+            MappingConverterRegistrar.registerForReadSheet(sheetBuilder, dataClass, allConverters);
+            sheetBuilder.doRead();
             return batchListener.getTotalCount();
         } finally {
             ExcelMappingContext.popScope();
@@ -295,8 +308,9 @@ public class ExcelImportEngine {
         if (config.getHeadRowNumber() != null) {
             sheetBuilder.headRowNumber(config.getHeadRowNumber());
         }
-        MappingConverterRegistrar.registerForReadSheet(sheetBuilder, dataClass);
+        List<Converter<?>> allSheetConverters = collectAllReadConverters(config);
         registerSheetConverters(sheetBuilder, config);
+        MappingConverterRegistrar.registerForReadSheet(sheetBuilder, dataClass, allSheetConverters);
 
         ExcelMappingContext.pushScope(config.getMappings());
         ImportResult<T> result;
@@ -343,7 +357,7 @@ public class ExcelImportEngine {
         ExcelMappingContext.pushScope(config.getMappings());
         try {
             ExcelReaderBuilder readerBuilder = createReaderBuilder(
-                    inputStream, null, activeListener, config, false, false);
+                    inputStream, null, activeListener, config, false, false, collectAllReadConverters(config));
             buildSheetBuilder(readerBuilder, config).doRead();
             return new ImportResult<>(activeListener.getResult(), Collections.emptyList());
         } finally {
@@ -356,12 +370,11 @@ public class ExcelImportEngine {
                                                    AnalysisEventListener<?> listener,
                                                    ImportConfig<?> config,
                                                    boolean needsImage,
-                                                   boolean needsNestedProperty) {
+                                                   boolean needsNestedProperty,
+                                                   List<Converter<?>> allConverters) {
         ExcelReaderBuilder readerBuilder = (headClass != null
                 ? FastExcel.read(inputStream, headClass, listener)
                 : FastExcel.read(inputStream, listener))
-                .registerConverter(LocalDateStringConverter.INSTANCE)
-                .registerConverter(LocalDateTimeStringConverter.INSTANCE)
                 .ignoreEmptyRow(config.isIgnoreEmptyRow());
 
         if (StringUtils.hasText(config.getPassword())) {
@@ -373,25 +386,30 @@ public class ExcelImportEngine {
         if (needsNestedProperty) {
             readerBuilder.registerConverter(new NestedObjectConverter());
         }
-        if (headClass != null) {
-            MappingConverterRegistrar.registerForRead(readerBuilder, headClass);
+        for (Converter<?> converter : allConverters) {
+            readerBuilder.registerConverter(converter);
         }
-        registerConverters(readerBuilder, config);
         return readerBuilder;
     }
 
-    private void registerConverters(ExcelReaderBuilder readerBuilder, ImportConfig<?> config) {
+    private List<Converter<?>> collectAllReadConverters(ImportConfig<?> config) {
+        List<Converter<?>> list = new ArrayList<>();
+        list.add(LocalDateStringConverter.INSTANCE);
+        list.add(LocalDateTimeStringConverter.INSTANCE);
         for (Converter<?> converter : customConverters) {
-            readerBuilder.registerConverter(converter);
+            if (converter != null) {
+                list.add(converter);
+            }
         }
         for (Class<? extends Converter> clazz : config.getConverterClasses()) {
-            readerBuilder.registerConverter(BeanUtils.instantiateClass(clazz));
+            list.add(BeanUtils.instantiateClass(clazz));
         }
         for (Converter<?> converter : config.getConverters()) {
             if (converter != null) {
-                readerBuilder.registerConverter(converter);
+                list.add(converter);
             }
         }
+        return list;
     }
 
     private void registerSheetConverters(ExcelReaderSheetBuilder sheetBuilder, ImportConfig<?> config) {
@@ -472,22 +490,34 @@ public class ExcelImportEngine {
     }
 
     /**
-     * 多 Sheet 读取任务描述符
+     * 多 Sheet 读取任务描述符（封装单个目标 Sheet 的读取配置与结果消费回调）
      */
     public static class SheetReadTask<T> {
         private final ImportConfig<T> config;
         private final Consumer<ImportResult<T>> consumer;
 
+        /**
+         * 构造单个 Sheet 的读取任务
+         *
+         * @param config   当前 Sheet 导入配置（必须指定 dataClass）
+         * @param consumer 当前 Sheet 读取完成后的结果回调
+         */
         public SheetReadTask(ImportConfig<T> config, Consumer<ImportResult<T>> consumer) {
             this.config = Objects.requireNonNull(config, "ImportConfig must not be null");
             Objects.requireNonNull(config.getDataClass(), "dataClass must not be null");
             this.consumer = consumer;
         }
 
+        /**
+         * 获取当前 Sheet 的导入配置
+         */
         public ImportConfig<T> getConfig() {
             return config;
         }
 
+        /**
+         * 获取当前 Sheet 解析结果的消费回调
+         */
         public Consumer<ImportResult<T>> getConsumer() {
             return consumer;
         }

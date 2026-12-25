@@ -10,8 +10,10 @@ outline: [2, 3]
 - **导出时**：将字典值转换为字典标签（如 `0` -> `女`，`1` -> `男`；多值 `"1,2"` -> `"男,未知"`）。
 - **导入时**：将字典标签反向转换为字典值（如 `女` -> `0`，`男` -> `1`）。
 
-::: warning 重要提示
-字段上的 `@ExcelProperty` **必须指定** `converter = DictConverter.class`，且应用中需要提供一个实现 `DictService` 接口的 Spring Bean（框架会自动注入到 `DictConverter`）。
+::: tip 自动生效说明（v2.2.0+）
+通过 `@ExportExcel`、`@ImportExcel` 或 `FastExcelPlus` 导入导出时，只需标注 `@ExcelDict` 即可**自动生效，无需再手写** `converter = DictConverter.class`（历史显式写法仍 100% 兼容，直调原生 `FastExcel` 时可指定 `converter = ExcelMappingConverter.class` 或 `DictConverter.class`）。应用中只需提供一个实现 `DictService` 接口的 Spring Bean。
+
+若你的数据来自 Java 枚举、固定键值常量或单次查询的动态 `Map`，推荐使用更轻量的 [枚举与 Map 双向映射 (`@ExcelEnum` / `@ExcelMap`)](/advanced/enum-map-mapping)。
 :::
 
 ## 1. 实现 `DictService`
@@ -74,15 +76,15 @@ public class DictExampleDTO {
     private String username;
 
     /**
-     * 导出时: 0 -> 女, 1 -> 男, 2 -> 未知
+     * 导出时: 0 -> 女, 1 -> 男, 2 -> 未知（免写 converter 自动生效）
      * 导入时: 女 -> 0, 男 -> 1, 未知 -> 2
      */
-    @ExcelProperty(value = "性别", index = 2, converter = DictConverter.class)
+    @ExcelProperty(value = "性别", index = 2)
     @ExcelDict(dictType = "sys_user_sex")
     private String sex;
 
     /**
-     * 导出时: 0 -> 正常, 1 -> 禁用, 2 -> 锁定
+     * 导出时: 0 -> 正常, 1 -> 禁用, 2 -> 锁定（兼容显式指定 DictConverter）
      * 导入时: 正常 -> 0, 禁用 -> 1, 锁定 -> 2
      */
     @ExcelProperty(value = "状态", index = 3, converter = DictConverter.class)
@@ -133,7 +135,9 @@ public class DictExampleController {
 | :--- | :--- | :--- | :--- |
 | `dictType` | 字典类型标识（如 `sys_user_sex`、`sys_user_status`） | `String` | 必填 |
 | `separator` | 多值字典分隔符（如 `"1,2"` 与 `"男,未知"` 互转时使用的分隔符） | `String` | `","` |
-| `readConverterExp` | 读取时的转换方向标志（`true` 表示导入时将标签转为字典值，`false` 表示不反向转换） | `boolean` | `true` |
+| `onUnmatched` | 未匹配到字典项时的处理策略（`KEEP_ORIGINAL` / `NULL` / `DEFAULT_VALUE` / `THROW_EXCEPTION`） | `UnmatchedStrategy` | `KEEP_ORIGINAL` |
+| `defaultValue` | 当 `onUnmatched = DEFAULT_VALUE` 时使用的默认值 | `String` | `""` |
+| `readConverterExp` | 读取时的转换方向标志 | `boolean` | `true` |
 
 ::: tip 说明
 若未配置 `DictService` Bean，`DictConverter` 会记录警告日志并原样返回字段值，不会中断导入导出流程。

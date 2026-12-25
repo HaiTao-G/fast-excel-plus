@@ -17,7 +17,11 @@ import org.springframework.web.method.support.ModelAndViewContainer;
 import java.util.List;
 
 /**
- * 功能:
+ * Spring MVC {@link ExportExcel} 返回值处理器
+ * <p>
+ * 拦截带有 {@link ExportExcel} 注解的 Controller 方法返回值，匹配对应的 {@link SheetWriteHandler}
+ * 将返回数据流式写入 HTTP 响应，并在导出结束后自动清理当前线程的 {@link ExcelMappingContext}。
+ * </p>
  *
  * @author HaiTao_G
  * @version 1.0

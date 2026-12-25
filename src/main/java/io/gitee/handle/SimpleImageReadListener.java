@@ -33,6 +33,9 @@ public class SimpleImageReadListener extends ListAnalysisEventListener<Object> {
      */
     private final Map<String, Object> imageDataCache = new HashMap<>();
 
+    /**
+     * 逐行解析单元格内嵌的 Base64 图片文本（适用于 BASE64 图片读取模式）并执行校验
+     */
     @Override
     public void invoke(Object data, AnalysisContext context) {
         lineNum++;
@@ -130,16 +133,25 @@ public class SimpleImageReadListener extends ListAnalysisEventListener<Object> {
         }
     }
 
+    /**
+     * 当前 Sheet 读取完成回调
+     */
     @Override
     public void doAfterAllAnalysed(AnalysisContext analysisContext) {
         log.debug("Excel read analysed, total {} records processed", list.size());
     }
 
+    /**
+     * 获取校验通过的数据列表
+     */
     @Override
     public List<Object> getList() {
         return list;
     }
 
+    /**
+     * 获取校验失败的行级错误列表
+     */
     @Override
     public List<ErrorMessage> getErrors() {
         return errorMessageList;

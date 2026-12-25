@@ -24,16 +24,21 @@ import java.util.Base64;
 @Slf4j
 public class ImageBytesConverter implements Converter<byte[]> {
 
+    /** 绑定 {@code byte[]} 类型的图片字段 */
     @Override
     public Class<?> supportJavaTypeKey() {
         return byte[].class;
     }
 
+    /** 对应 Excel 字符串单元格（Base64 文本） */
     @Override
     public CellDataTypeEnum supportExcelTypeKey() {
         return CellDataTypeEnum.STRING;
     }
 
+    /**
+     * 导入时：将单元格中的 Base64 字符串（兼容带或不带 {@code data:image/...;base64,} 前缀）解码为图片字节数组
+     */
     @Override
     public byte[] convertToJavaData(ReadCellData<?> cellData, ExcelContentProperty contentProperty,
                                    GlobalConfiguration globalConfiguration) {
@@ -61,6 +66,9 @@ public class ImageBytesConverter implements Converter<byte[]> {
         return null;
     }
 
+    /**
+     * 导出时：返回空文本占位（实际图片绘制由 {@link io.gitee.handle.ImageWriteHandler} 完成）
+     */
     @Override
     public WriteCellData<?> convertToExcelData(byte[] value, ExcelContentProperty contentProperty,
                                                GlobalConfiguration globalConfiguration) {

@@ -6,6 +6,11 @@ import io.gitee.head.HeadGenerator;
 import java.lang.annotation.*;
 
 /**
+ * Excel 工作表（Sheet）配置注解
+ * <p>
+ * 配合 {@link ExportExcel#sheets()} 定义单个或多个导出页签的名称、序号、字段裁剪规则及校验范围。
+ * </p>
+ *
  * @author HaiTao_G
  */
 @Target(ElementType.METHOD)
@@ -13,6 +18,9 @@ import java.lang.annotation.*;
 @Documented
 public @interface Sheet {
 
+    /**
+     * Sheet 序号（从 0 开始，-1 表示按声明顺序自动递增）
+     */
     int sheetNo() default -1;
 
     /**

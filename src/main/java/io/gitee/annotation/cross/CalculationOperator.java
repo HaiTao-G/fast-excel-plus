@@ -47,6 +47,9 @@ public enum CalculationOperator {
         this.description = description;
     }
 
+    /**
+     * 获取计算类型的中文描述（用于拼装校验错误提示）
+     */
     public String getDescription() {
         return description;
     }

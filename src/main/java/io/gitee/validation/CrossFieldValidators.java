@@ -88,6 +88,9 @@ public class CrossFieldValidators {
         private final List<UniqueCombination> annotations;
         private final Map<String, Set<List<Object>>> seenCombinations;
 
+        /**
+         * 使用目标实体类及其上的 {@link UniqueCombination} 注解列表构造跨行唯一性校验器
+         */
         public UniqueValidator(Class<?> clazz, List<UniqueCombination> annotations) {
             this.clazz = clazz;
             this.annotations = annotations;

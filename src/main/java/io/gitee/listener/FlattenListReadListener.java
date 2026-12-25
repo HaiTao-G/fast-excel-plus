@@ -66,17 +66,26 @@ public class FlattenListReadListener<T> extends AnalysisEventListener<Map<Intege
 	 */
 	private Map<Integer, String> headMap;
 
+	/**
+	 * 使用目标主表实体类构造 {@link FlattenList} 多行聚合读取监听器
+	 */
 	public FlattenListReadListener(Class<T> dataClass) {
 		this.dataClass = dataClass;
 		this.metadata = analyzeClass(dataClass);
 	}
 
+	/**
+	 * 缓存表头列索引到表头名称的映射关系，用于按表头名匹配主表与明细子表字段
+	 */
 	@Override
 	public void invokeHeadMap(Map<Integer, String> headMap, AnalysisContext context) {
 		this.headMap = headMap;
 		log.info("Excel headers: {}", headMap);
 	}
 
+	/**
+	 * 逐行读取单元格键值对，将连续具有相同主表普通字段值的行聚合到同一主对象及其 {@code List} 明细属性中
+	 */
 	@Override
 	public void invoke(Map<Integer, String> data, AnalysisContext context) {
 		try {
@@ -113,6 +122,9 @@ public class FlattenListReadListener<T> extends AnalysisEventListener<Map<Intege
 		}
 	}
 
+	/**
+	 * 读取结束时将最后一条正在聚合的主对象归档至结果列表
+	 */
 	@Override
 	public void doAfterAllAnalysed(AnalysisContext context) {
 		// 保存最后一个对象

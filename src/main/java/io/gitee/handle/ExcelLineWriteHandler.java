@@ -26,18 +26,18 @@ import java.util.Map;
 public class ExcelLineWriteHandler implements RowWriteHandler {
 
     private final Class<?> defaultDataClass;
-    private final Map<Class<?>, Integer> classLineColCache = new HashMap<>();
+    private final Map<WriteSheetHolder, Integer> sheetLineColCache = new java.util.IdentityHashMap<>();
     private final Map<String, Integer> sheetCounters = new HashMap<>();
 
+    /**
+     * 使用目标实体类构造自动行号写处理器
+     */
     public ExcelLineWriteHandler(Class<?> dataClass) {
         this.defaultDataClass = dataClass;
-        if (dataClass != null) {
-            classLineColCache.put(dataClass, resolveLineColumn(dataClass));
-        }
     }
 
-    private Integer resolveLineColumn(Class<?> clazz) {
-        for (Map.Entry<Field, Integer> entry : ExcelColumnIndexResolver.resolveFieldColumnIndexes(clazz).entrySet()) {
+    private Integer resolveLineColumn(WriteSheetHolder writeSheetHolder, Class<?> clazz) {
+        for (Map.Entry<Field, Integer> entry : ExcelColumnIndexResolver.resolveFieldColumnIndexes(writeSheetHolder, clazz).entrySet()) {
             if (entry.getKey().isAnnotationPresent(ExcelLine.class)) {
                 return entry.getValue();
             }
@@ -45,6 +45,9 @@ public class ExcelLineWriteHandler implements RowWriteHandler {
         return -1;
     }
 
+    /**
+     * 每行数据写入完成后为标注 {@link ExcelLine} 的列自动填入从 1 开始的递增序号（多 Sheet 独立计数）
+     */
     @Override
     public void afterRowDispose(WriteSheetHolder writeSheetHolder, WriteTableHolder writeTableHolder,
                                 Row row, Integer relativeRowIndex, Boolean isHead) {
@@ -55,7 +58,8 @@ public class ExcelLineWriteHandler implements RowWriteHandler {
         if (clazz == null) {
             return;
         }
-        Integer colIndex = classLineColCache.computeIfAbsent(clazz, this::resolveLineColumn);
+        Integer colIndex = sheetLineColCache.computeIfAbsent(
+                writeSheetHolder, holder -> resolveLineColumn(holder, clazz));
         if (colIndex == null || colIndex < 0) {
             return;
         }

@@ -49,10 +49,16 @@ public enum CompareOperator {
         this.description = description;
     }
 
+    /**
+     * 获取比较运算符符号（如 {@code "=="}、{@code "<="}、{@code ">"}）
+     */
     public String getSymbol() {
         return symbol;
     }
 
+    /**
+     * 获取比较关系的中文描述
+     */
     public String getDescription() {
         return description;
     }

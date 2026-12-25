@@ -29,16 +29,21 @@ public class ExcelMappingConverter implements Converter<Object> {
 
     public static final ExcelMappingConverter INSTANCE = new ExcelMappingConverter();
 
+    /** 支持任意 Java 字段类型（显式指定于 @ExcelProperty(converter = ...) 时通用） */
     @Override
     public Class<?> supportJavaTypeKey() {
         return Object.class;
     }
 
+    /** Excel 侧展示标签为字符串类型 */
     @Override
     public CellDataTypeEnum supportExcelTypeKey() {
         return CellDataTypeEnum.STRING;
     }
 
+    /**
+     * 导入时：读取单元格文本并根据字段上的映射元数据反向还原为目标类型的 Java 值
+     */
     @Override
     public Object convertToJavaData(ReadCellData<?> cellData,
                                     ExcelContentProperty contentProperty,
@@ -55,6 +60,9 @@ public class ExcelMappingConverter implements Converter<Object> {
         return meta.toJavaValue(cellText, field.getType());
     }
 
+    /**
+     * 导出时：根据字段上的映射元数据将 Java 码值或枚举转换为 Excel 展示标签
+     */
     @Override
     public WriteCellData<?> convertToExcelData(Object value,
                                                ExcelContentProperty contentProperty,

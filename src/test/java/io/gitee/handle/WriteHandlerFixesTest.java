@@ -248,11 +248,20 @@ class WriteHandlerFixesTest {
     }
 
     @Test
-    void testImageUtilsBlocksSsrfAndNonHttpProtocol() {
-        assertThrows(IOException.class, () ->
-                ImageUtils.downloadImageBytes("http://127.0.0.1:8080/secret.png", false, 1000, 1000));
+    void testImageUtilsBlocksSsrfWhenDisabledAndAlwaysBlocksNonHttpProtocol() {
+        assertTrue(ImageUtils.isAllowPrivateNetwork(), "默认应允许内网图片地址");
         assertThrows(IOException.class, () ->
                 ImageUtils.downloadImageBytes("file:///etc/passwd", false, 1000, 1000));
+
+        boolean original = ImageUtils.isAllowPrivateNetwork();
+        try {
+            ImageUtils.setAllowPrivateNetwork(false);
+            IOException ex = assertThrows(IOException.class, () ->
+                    ImageUtils.downloadImageBytes("http://127.0.0.1:8080/secret.png", false, 1000, 1000));
+            assertTrue(ex.getMessage().contains("Blocked private/internal image URL host"));
+        } finally {
+            ImageUtils.setAllowPrivateNetwork(original);
+        }
     }
 
     @Test

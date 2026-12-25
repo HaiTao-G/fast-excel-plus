@@ -3,7 +3,7 @@ package io.gitee.mapping;
 import java.util.*;
 
 /**
- * 不可变双向映射表（Java 值 <-> Excel 展示标签）
+ * 不可变双向映射表（Java 值 {@code <->} Excel 展示标签）
  * <p>
  * 内部同时维护原始值索引与字符串归一化索引，兼容 {@code Integer(1)} 与 {@code "1"} 等跨类型匹配场景。
  * </p>
@@ -100,6 +100,9 @@ public final class BiMapping {
         return labelToValue.keySet();
     }
 
+    /**
+     * 判断当前双向映射表是否为空
+     */
     public boolean isEmpty() {
         return valueToLabel.isEmpty();
     }

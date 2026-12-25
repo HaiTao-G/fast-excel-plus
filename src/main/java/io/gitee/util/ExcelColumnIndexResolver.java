@@ -3,6 +3,7 @@ package io.gitee.util;
 import cn.idev.excel.annotation.ExcelIgnore;
 import cn.idev.excel.annotation.ExcelIgnoreUnannotated;
 import cn.idev.excel.annotation.ExcelProperty;
+import cn.idev.excel.metadata.Head;
 import cn.idev.excel.write.metadata.holder.WriteSheetHolder;
 
 import java.lang.reflect.Field;
@@ -12,13 +13,37 @@ import java.util.*;
 /**
  * 统一的实体类字段 -> Excel 列索引解析工具
  * <p>
- * 遵循 FastExcel 列顺序（父类字段在前，跳过 static/synthetic/@ExcelIgnore 字段），
- * 并正确处理显式 {@code @ExcelProperty(index = ...)} 与隐式递增索引的混用。
+ * 优先从 {@link WriteSheetHolder} 已完成裁剪/排序的表头元数据中读取真实列号（自动适配 include/exclude/onlyExcelProperty），
+ * 无运行期表头上下文时回退到遵循 FastExcel 规则的静态类字段解析。
  * </p>
  */
 public final class ExcelColumnIndexResolver {
 
     private ExcelColumnIndexResolver() {
+    }
+
+    /**
+     * 优先从当前 Sheet 的运行期表头元数据解析字段及其实际 Excel 列索引（0-based），自动适配动态裁剪列
+     */
+    public static Map<Field, Integer> resolveFieldColumnIndexes(WriteSheetHolder writeSheetHolder, Class<?> fallbackClass) {
+        if (writeSheetHolder != null && writeSheetHolder.getExcelWriteHeadProperty() != null) {
+            Map<Integer, Head> headMap = writeSheetHolder.getExcelWriteHeadProperty().getHeadMap();
+            if (headMap != null && !headMap.isEmpty()) {
+                Map<Field, Integer> resolved = new LinkedHashMap<>();
+                for (Map.Entry<Integer, Head> entry : headMap.entrySet()) {
+                    Head head = entry.getValue();
+                    if (head != null && head.getField() != null && entry.getKey() != null) {
+                        resolved.put(head.getField(), entry.getKey());
+                    }
+                }
+                if (!resolved.isEmpty()) {
+                    return resolved;
+                }
+            }
+        }
+        Class<?> targetClass = (writeSheetHolder != null && writeSheetHolder.getClazz() != null)
+                ? writeSheetHolder.getClazz() : fallbackClass;
+        return resolveFieldColumnIndexes(targetClass);
     }
 
     /**

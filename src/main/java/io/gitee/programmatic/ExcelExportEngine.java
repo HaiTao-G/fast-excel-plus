@@ -61,6 +61,9 @@ public class ExcelExportEngine implements ApplicationContextAware {
     private volatile ApplicationContext applicationContext;
     private volatile I18nHeaderCellWriteHandler i18nHeaderCellWriteHandler;
 
+    /**
+     * 使用外部配置属性、全局自定义转换器与构建增强器构造导出引擎
+     */
     public ExcelExportEngine(ExcelConfigProperties configProperties,
                              List<Converter<?>> converters,
                              WriterBuilderEnhancer enhancer) {
@@ -69,15 +72,24 @@ public class ExcelExportEngine implements ApplicationContextAware {
         this.enhancer = enhancer != null ? enhancer : new DefaultWriterBuilderEnhancer();
     }
 
+    /**
+     * 使用默认参数构造独立导出引擎（适用于非 Spring 纯 Java 环境）
+     */
     public ExcelExportEngine() {
         this(null, null, null);
     }
 
+    /**
+     * 注入 Spring 应用上下文（用于加载 classpath 模板资源与 HeadGenerator Bean）
+     */
     @Override
     public void setApplicationContext(ApplicationContext applicationContext) {
         this.applicationContext = applicationContext;
     }
 
+    /**
+     * 设置国际化表头处理器（启用 i18nHeader 时生效）
+     */
     public void setI18nHeaderCellWriteHandler(I18nHeaderCellWriteHandler handler) {
         this.i18nHeaderCellWriteHandler = handler;
     }
@@ -93,7 +105,8 @@ public class ExcelExportEngine implements ApplicationContextAware {
 
         ExcelMappingContext.pushScope(config.getMappings());
         try {
-            ExcelWriter writer = buildWriter(config, outputStream);
+            List<Converter<?>> resolvedConverters = resolveCustomConverters(config);
+            ExcelWriter writer = buildWriter(config, outputStream, resolvedConverters);
             try {
                 for (SheetConfig sheetConfig : config.getSheets()) {
                     List<?> data = sheetConfig.getData() != null ? sheetConfig.getData() : Collections.emptyList();
@@ -107,9 +120,9 @@ public class ExcelExportEngine implements ApplicationContextAware {
                     } else if (hasData && dataClass != null && hasAnnotationOnFields(dataClass, FlattenProperty.class)) {
                         writeFlattenProperty(writer, sheetConfig, config);
                     } else if (hasData && dataClass != null && hasEnabledRelatedSheet(dataClass)) {
-                        writeRelatedSheet(writer, sheetConfig, config);
+                        writeRelatedSheet(writer, sheetConfig, config, resolvedConverters);
                     } else {
-                        WriteSheet sheet = buildSheet(sheetConfig, config);
+                        WriteSheet sheet = buildSheet(sheetConfig, config, resolvedConverters);
                         if (config.isFill()) {
                             writer.fill(data, sheet);
                         } else {
@@ -149,7 +162,27 @@ public class ExcelExportEngine implements ApplicationContextAware {
 
     // ========== Writer 构建 ==========
 
-    private ExcelWriter buildWriter(ExportConfig config, OutputStream os) {
+    private List<Converter<?>> resolveCustomConverters(ExportConfig config) {
+        List<Converter<?>> list = new ArrayList<>();
+        list.add(LocalDateStringConverter.INSTANCE);
+        list.add(LocalDateTimeStringConverter.INSTANCE);
+        for (Converter<?> converter : customConverters) {
+            if (converter != null) {
+                list.add(converter);
+            }
+        }
+        for (Class<? extends Converter> clazz : config.getConverterClasses()) {
+            list.add(BeanUtils.instantiateClass(clazz));
+        }
+        for (Converter<?> converter : config.getConverters()) {
+            if (converter != null) {
+                list.add(converter);
+            }
+        }
+        return list;
+    }
+
+    private ExcelWriter buildWriter(ExportConfig config, OutputStream os, List<Converter<?>> resolvedConverters) {
         boolean needInMemory = config.isInMemory();
         WatermarkConfig watermark = config.getWatermark();
         boolean hasWatermark = watermark != null && watermark.isEnabled() && StringUtils.hasText(watermark.getText());
@@ -227,16 +260,8 @@ public class ExcelExportEngine implements ApplicationContextAware {
             }
         }
 
-        for (Converter<?> converter : customConverters) {
+        for (Converter<?> converter : resolvedConverters) {
             builder.registerConverter(converter);
-        }
-        for (Class<? extends Converter> clazz : config.getConverterClasses()) {
-            builder.registerConverter(BeanUtils.instantiateClass(clazz));
-        }
-        for (Converter<?> converter : config.getConverters()) {
-            if (converter != null) {
-                builder.registerConverter(converter);
-            }
         }
 
         String resolvedTemplatePath = StringUtils.hasText(config.getTemplatePath())
@@ -285,7 +310,7 @@ public class ExcelExportEngine implements ApplicationContextAware {
 
     // ========== Sheet 构建 ==========
 
-    private WriteSheet buildSheet(SheetConfig sheetConfig, ExportConfig config) {
+    private WriteSheet buildSheet(SheetConfig sheetConfig, ExportConfig config, List<Converter<?>> resolvedConverters) {
         Integer sheetNo = sheetConfig.getSheetNo() >= 0 ? sheetConfig.getSheetNo() : null;
         String sheetName = sheetConfig.getSheetName();
         String template = config.getTemplate();
@@ -301,8 +326,8 @@ public class ExcelExportEngine implements ApplicationContextAware {
                 ? FastExcel.writerSheet(sheetNo)
                 : FastExcel.writerSheet(sheetNo, sheetName);
 
-        // 按需在 Sheet 级别注册映射转换器（隔离全局 DefaultConverterLoader 缓存）
-        MappingConverterRegistrar.registerForWriteSheet(writerSheetBuilder, dataClass);
+        // 按需在 Sheet 级别注册映射转换器（普通字段优先委托给 resolvedConverters）
+        MappingConverterRegistrar.registerForWriteSheet(writerSheetBuilder, dataClass, resolvedConverters);
 
         // HeadGenerator
         Class<? extends HeadGenerator> headGenerateClass = null;
@@ -484,13 +509,14 @@ public class ExcelExportEngine implements ApplicationContextAware {
      * 关联 Sheet 写入（复用 MultiSheetRelationProcessor）
      */
     @SuppressWarnings("unchecked")
-    private void writeRelatedSheet(ExcelWriter writer, SheetConfig sheetConfig, ExportConfig config) {
+    private void writeRelatedSheet(ExcelWriter writer, SheetConfig sheetConfig, ExportConfig config,
+                                   List<Converter<?>> resolvedConverters) {
         List<Object> data = (List<Object>) sheetConfig.getData();
         Class<Object> dataClass = (Class<Object>) sheetConfig.getDataClass();
         String mainSheetName = sheetConfig.getSheetName();
 
         List<MultiSheetRelationProcessor.HyperlinkInfo> hyperlinks =
-                MultiSheetRelationProcessor.exportWithRelations(writer, data, mainSheetName, dataClass);
+                MultiSheetRelationProcessor.exportWithRelations(writer, data, mainSheetName, dataClass, resolvedConverters);
 
         if (!hyperlinks.isEmpty()) {
             Workbook workbook = writer.writeContext().writeWorkbookHolder().getWorkbook();

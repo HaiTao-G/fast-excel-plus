@@ -15,7 +15,11 @@ import java.time.LocalDateTime;
 import java.util.Objects;
 
 /**
- * 功能:
+ * 导出 Excel 动态文件名解析切面
+ * <p>
+ * 在执行标注了 {@link ExportExcel} 的控制器方法前拦截，通过 {@link NameProcessor} 解析 SpEL 文件名表达式，
+ * 并将最终文件名存入当前请求属性供 {@link io.gitee.handle.AbstractSheetWriteHandler} 读取。
+ * </p>
  *
  * @author HaiTao_G
  * @version 1.0
@@ -24,10 +28,16 @@ import java.util.Objects;
 @Aspect
 @RequiredArgsConstructor
 public class DynamicNameAspect {
+    /**
+     * 请求属性中保存已解析 Excel 文件名的 Key
+     */
     public static final String EXCEL_NAME_KEY = "__EXCEL_NAME_KEY__";
 
     private final NameProcessor processor;
 
+    /**
+     * 前置拦截 @ExportExcel 方法，解析动态文件名并写入 RequestAttributes
+     */
     @Before("@annotation(excel)")
     public void around(JoinPoint point, ExportExcel excel) {
         MethodSignature ms = (MethodSignature) point.getSignature();

@@ -48,25 +48,50 @@ public class AutoMappingConverter<T> implements Converter<T> {
     private final Converter<?> delegateWriteConverter;
     private final Converter<?> delegateReadConverter;
 
+    /**
+     * 构造仅回退至 FastExcel 原生内置转换器的自动映射转换器
+     */
     public AutoMappingConverter(Class<T> javaType, CellDataTypeEnum excelType) {
-        this.javaType = javaType;
-        this.excelType = excelType;
-        this.delegateWriteConverter = DEFAULT_WRITE_CONVERTERS.get(ConverterKeyBuild.buildKey(javaType));
-        this.delegateReadConverter = excelType != null
-                ? DEFAULT_ALL_CONVERTERS.get(ConverterKeyBuild.buildKey(javaType, excelType))
-                : null;
+        this(javaType, excelType, null);
     }
 
+    /**
+     * 构造支持链式委托用户自定义转换器的自动映射转换器
+     *
+     * @param javaType                目标 Java 类型
+     * @param excelType               单元格数据类型（导出时为 null）
+     * @param customFallbackConverter 普通非映射字段优先委托的用户自定义转换器（可为 null）
+     */
+    public AutoMappingConverter(Class<T> javaType, CellDataTypeEnum excelType, Converter<?> customFallbackConverter) {
+        this.javaType = javaType;
+        this.excelType = excelType;
+        Converter<?> fallback = (customFallbackConverter instanceof AutoMappingConverter)
+                ? null : customFallbackConverter;
+        this.delegateWriteConverter = fallback != null
+                ? fallback
+                : DEFAULT_WRITE_CONVERTERS.get(ConverterKeyBuild.buildKey(javaType));
+        this.delegateReadConverter = fallback != null
+                ? fallback
+                : (excelType != null
+                ? DEFAULT_ALL_CONVERTERS.get(ConverterKeyBuild.buildKey(javaType, excelType))
+                : null);
+    }
+
+    /** 返回当前转换器绑定的 Java 类型 */
     @Override
     public Class<?> supportJavaTypeKey() {
         return javaType;
     }
 
+    /** 返回当前转换器绑定的 Excel 单元格类型 */
     @Override
     public CellDataTypeEnum supportExcelTypeKey() {
         return excelType;
     }
 
+    /**
+     * 导入转换：若当前字段存在映射注解则执行标签到码值的反向转换，否则透传至用户自定义或原生转换器
+     */
     @Override
     @SuppressWarnings("unchecked")
     public T convertToJavaData(ReadConverterContext<?> context) throws Exception {
@@ -89,6 +114,9 @@ public class AutoMappingConverter<T> implements Converter<T> {
         return (T) converted;
     }
 
+    /**
+     * 导出转换：若当前字段存在映射注解则执行码值到展示标签的正向转换，否则透传至用户自定义或原生转换器
+     */
     @Override
     @SuppressWarnings({"unchecked", "rawtypes"})
     public WriteCellData<?> convertToExcelData(WriteConverterContext<T> context) throws Exception {

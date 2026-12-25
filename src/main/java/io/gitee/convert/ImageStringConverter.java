@@ -22,16 +22,21 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 public class ImageStringConverter implements Converter<String> {
 
+    /** 绑定 {@code String} 类型的图片字段（URL / 本地路径 / Base64） */
     @Override
     public Class<?> supportJavaTypeKey() {
         return String.class;
     }
 
+    /** 对应 Excel 字符串单元格 */
     @Override
     public CellDataTypeEnum supportExcelTypeKey() {
         return CellDataTypeEnum.STRING;
     }
 
+    /**
+     * 导入时：读取单元格中的 URL 或 Base64 文本（纯 Base64 自动补齐 {@code data:image/png;base64,} 前缀）
+     */
     @Override
     public String convertToJavaData(ReadCellData<?> cellData, ExcelContentProperty contentProperty,
                                    GlobalConfiguration globalConfiguration) {
@@ -48,6 +53,9 @@ public class ImageStringConverter implements Converter<String> {
         return null;
     }
 
+    /**
+     * 导出时：单元格文本置空并保留原始图片字符串在 {@link WriteCellData#setData(Object)} 中供 {@link io.gitee.handle.ImageWriteHandler} 加载绘制
+     */
     @Override
     public WriteCellData<?> convertToExcelData(String value, ExcelContentProperty contentProperty,
                                                GlobalConfiguration globalConfiguration) {

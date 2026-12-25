@@ -23,10 +23,12 @@ public class FieldsCalculationRule implements CrossValidationRule {
 
     private final FieldsCalculation annotation;
 
+    /** 构造基于 {@link FieldsCalculation} 注解的多字段数值运算等式校验规则 */
     public FieldsCalculationRule(FieldsCalculation annotation) {
         this.annotation = annotation;
     }
 
+    /** 按指定运算符（求和/差/积/均值/最值）计算源字段并与结果字段在允许误差范围内比对 */
     @Override
     public List<FieldError> validate(Object target, Class<?>... groups) {
         List<FieldError> errors = new ArrayList<>();
@@ -148,6 +150,7 @@ public class FieldsCalculationRule implements CrossValidationRule {
                 .build();
     }
 
+    /** 获取当前规则所属的校验分组 */
     @Override
     public Class<?>[] getGroups() {
         return annotation.groups();

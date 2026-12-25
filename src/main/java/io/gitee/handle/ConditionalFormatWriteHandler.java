@@ -32,21 +32,30 @@ public class ConditionalFormatWriteHandler implements WorkbookWriteHandler, cn.i
     private final Class<?> defaultDataClass;
     private final Map<String, SheetMeta> sheetMetaMap = new LinkedHashMap<>();
 
+    /**
+     * 构造无默认实体类的条件格式写处理器（运行期从各 Sheet 的 WriteSheetHolder 获取实体类型）
+     */
     public ConditionalFormatWriteHandler() {
         this(null);
     }
 
+    /**
+     * 使用默认兜底实体类构造条件格式写处理器
+     */
     public ConditionalFormatWriteHandler(Class<?> dataClass) {
         this.defaultDataClass = dataClass;
     }
 
+    /**
+     * Sheet 创建后解析并记录该 Sheet 各列的 {@link ConditionalFormat} 规则与表头行数
+     */
     @Override
     public void afterSheetCreate(WriteWorkbookHolder writeWorkbookHolder, WriteSheetHolder writeSheetHolder) {
         Class<?> clazz = writeSheetHolder.getClazz() != null ? writeSheetHolder.getClazz() : defaultDataClass;
         if (clazz == null) {
             return;
         }
-        Map<Integer, List<ConditionalFormat>> formatMap = resolveFormatMap(clazz);
+        Map<Integer, List<ConditionalFormat>> formatMap = resolveFormatMap(writeSheetHolder, clazz);
         if (formatMap.isEmpty()) {
             return;
         }
@@ -55,6 +64,9 @@ public class ConditionalFormatWriteHandler implements WorkbookWriteHandler, cn.i
         sheetMetaMap.put(sheetName, new SheetMeta(formatMap, Math.max(0, headRowNumber)));
     }
 
+    /**
+     * 工作簿写出结束前向各目标 XSSFSheet 批量写入原生 POI 条件格式规则
+     */
     @Override
     public void afterWorkbookDispose(WriteWorkbookHolder writeWorkbookHolder) {
         Workbook workbook = writeWorkbookHolder.getWorkbook();
@@ -71,7 +83,7 @@ public class ConditionalFormatWriteHandler implements WorkbookWriteHandler, cn.i
 
         // 若未触发 afterSheetCreate（例如手工直接调用），用 defaultDataClass 兜底所有 Sheet
         if (sheetMetaMap.isEmpty() && defaultDataClass != null) {
-            Map<Integer, List<ConditionalFormat>> fallback = resolveFormatMap(defaultDataClass);
+            Map<Integer, List<ConditionalFormat>> fallback = resolveFormatMap(null, defaultDataClass);
             if (!fallback.isEmpty()) {
                 for (int i = 0; i < workbook.getNumberOfSheets(); i++) {
                     sheetMetaMap.put(workbook.getSheetAt(i).getSheetName(), new SheetMeta(fallback, 1));
@@ -97,9 +109,9 @@ public class ConditionalFormatWriteHandler implements WorkbookWriteHandler, cn.i
         }
     }
 
-    private Map<Integer, List<ConditionalFormat>> resolveFormatMap(Class<?> clazz) {
+    private Map<Integer, List<ConditionalFormat>> resolveFormatMap(WriteSheetHolder writeSheetHolder, Class<?> clazz) {
         Map<Integer, List<ConditionalFormat>> result = new LinkedHashMap<>();
-        Map<Field, Integer> colMap = ExcelColumnIndexResolver.resolveFieldColumnIndexes(clazz);
+        Map<Field, Integer> colMap = ExcelColumnIndexResolver.resolveFieldColumnIndexes(writeSheetHolder, clazz);
         for (Map.Entry<Field, Integer> entry : colMap.entrySet()) {
             Field field = entry.getKey();
             List<ConditionalFormat> formats = new ArrayList<>();
@@ -262,12 +274,12 @@ public class ConditionalFormatWriteHandler implements WorkbookWriteHandler, cn.i
                 break;
             case TOP_PERCENT: {
                 double p = Math.max(0.0, Math.min(1.0, 1.0 - rank / 100.0));
-                formula = String.format("%s>=PERCENTILE(%s,%.4f)", cellRef, absRange, p);
+                formula = String.format(Locale.ROOT, "%s>=PERCENTILE(%s,%.4f)", cellRef, absRange, p);
                 break;
             }
             case BOTTOM_PERCENT: {
                 double p = Math.max(0.0, Math.min(1.0, rank / 100.0));
-                formula = String.format("%s<=PERCENTILE(%s,%.4f)", cellRef, absRange, p);
+                formula = String.format(Locale.ROOT, "%s<=PERCENTILE(%s,%.4f)", cellRef, absRange, p);
                 break;
             }
             default:

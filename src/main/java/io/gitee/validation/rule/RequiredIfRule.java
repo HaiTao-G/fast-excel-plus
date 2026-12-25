@@ -20,11 +20,13 @@ public class RequiredIfRule implements CrossValidationRule {
     private final String fieldName;
     private final RequiredIf annotation;
 
+    /** 构造基于 {@link RequiredIf} 注解的条件必填校验规则 */
     public RequiredIfRule(String fieldName, RequiredIf annotation) {
         this.fieldName = fieldName;
         this.annotation = annotation;
     }
 
+    /** 当依赖字段满足单条件或复合条件时，校验当前字段必须非空 */
     @Override
     public List<FieldError> validate(Object target, Class<?>... groups) {
         List<FieldError> errors = new ArrayList<>();
@@ -74,6 +76,7 @@ public class RequiredIfRule implements CrossValidationRule {
         }
     }
 
+    /** 获取当前规则所属的校验分组 */
     @Override
     public Class<?>[] getGroups() {
         return annotation.groups();

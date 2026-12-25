@@ -2,13 +2,26 @@ package io.gitee.audit;
 
 import cn.idev.excel.FastExcel;
 import cn.idev.excel.annotation.ExcelProperty;
+import cn.idev.excel.converters.Converter;
+import cn.idev.excel.enums.CellDataTypeEnum;
+import cn.idev.excel.metadata.GlobalConfiguration;
+import cn.idev.excel.metadata.data.ReadCellData;
+import cn.idev.excel.metadata.data.WriteCellData;
+import cn.idev.excel.metadata.property.ExcelContentProperty;
 import io.gitee.annotation.ConditionalFormat;
 import io.gitee.annotation.ExcelComment;
+import io.gitee.annotation.ExcelMap;
+import io.gitee.annotation.ExcelMerge;
+import io.gitee.annotation.ExcelValidation;
 import io.gitee.annotation.FlattenList;
 import io.gitee.annotation.RelatedSheet;
+import io.gitee.annotation.ValidationType;
 import io.gitee.annotation.cross.UniqueCombination;
+import io.gitee.listener.ErrorCollectingReadListener;
 import io.gitee.mapping.MappingTypeConverter;
+import io.gitee.model.ExcelReadError;
 import io.gitee.programmatic.FastExcelPlus;
+import io.gitee.util.ExcelEncryptionUtil;
 import io.gitee.util.ImageUtils;
 import io.gitee.util.ListEntityExpander;
 import io.gitee.util.MultiSheetRelationProcessor;
@@ -230,6 +243,242 @@ class AuditFixesTest {
             assertTrue(ImageUtils.isAllowPrivateNetwork());
         } finally {
             ImageUtils.setAllowPrivateNetwork(original);
+        }
+    }
+
+    // ========== 8. ExcelEncryptionUtil 与 ErrorCollectingReadListener 恢复验证 ==========
+
+    @Data
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class TypedRow {
+        @ExcelProperty("姓名")
+        private String name;
+
+        @ExcelProperty("年龄")
+        private Integer age;
+    }
+
+    @Test
+    void excelEncryptionUtilEncryptsAndDecryptsAgileFile() throws Exception {
+        Path plain = Files.createTempFile("fep-plain-", ".xlsx");
+        Path encrypted = Files.createTempFile("fep-enc-", ".xlsx");
+        Path decrypted = Files.createTempFile("fep-dec-", ".xlsx");
+        try {
+            FastExcelPlus.export(Collections.singletonList(new TypedRow("张三", 28)))
+                    .dataClass(TypedRow.class)
+                    .writeToFile(plain.toString());
+            assertFalse(ExcelEncryptionUtil.isEncrypted(plain.toFile()));
+
+            ExcelEncryptionUtil.encryptFile(
+                    plain.toFile(), encrypted.toFile(), "P@ss123", ExcelEncryptionUtil.EncryptionAlgorithm.AGILE);
+            assertTrue(ExcelEncryptionUtil.isEncrypted(encrypted.toFile()));
+
+            assertThrows(io.gitee.kit.ExcelException.class,
+                    () -> ExcelEncryptionUtil.decryptFile(encrypted.toFile(), decrypted.toFile(), "wrong-pwd"));
+
+            ExcelEncryptionUtil.decryptFile(encrypted.toFile(), decrypted.toFile(), "P@ss123");
+            assertFalse(ExcelEncryptionUtil.isEncrypted(decrypted.toFile()));
+
+            List<TypedRow> rows = FastExcelPlus.read(decrypted.toFile(), TypedRow.class).doRead();
+            assertEquals(1, rows.size());
+            assertEquals("张三", rows.get(0).getName());
+            assertEquals(28, rows.get(0).getAge());
+        } finally {
+            Files.deleteIfExists(plain);
+            Files.deleteIfExists(encrypted);
+            Files.deleteIfExists(decrypted);
+        }
+    }
+
+    @Test
+    void errorCollectingReadListenerContinuesOnTypeConversionError() {
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        FastExcel.write(bos)
+                .head(Arrays.asList(Collections.singletonList("姓名"), Collections.singletonList("年龄")))
+                .sheet("员工表")
+                .doWrite(Arrays.asList(
+                        Arrays.asList("Alice", "25"),
+                        Arrays.asList("Bob", "not-a-number"),
+                        Arrays.asList("Charlie", "30")
+                ));
+
+        List<TypedRow> consumed = new java.util.ArrayList<>();
+        ErrorCollectingReadListener<TypedRow> listener = new ErrorCollectingReadListener<TypedRow>()
+                .setContinueOnError(true)
+                .setDataConsumer(consumed::addAll);
+
+        FastExcel.read(new ByteArrayInputStream(bos.toByteArray()), TypedRow.class, listener)
+                .sheet()
+                .doRead();
+
+        assertEquals(2, listener.getValidDataCount());
+        assertEquals(2, consumed.size());
+        assertTrue(listener.hasErrors());
+        assertEquals(1, listener.getErrorCount());
+
+        ExcelReadError err = listener.getErrors().get(0);
+        assertEquals(ExcelReadError.ErrorType.TYPE_CONVERSION, err.getErrorType());
+        assertEquals(3, err.getExcelRowNumber());
+        assertEquals("年龄", err.getColumnName());
+        assertEquals("not-a-number", err.getCellValue());
+        assertTrue(err.getFormattedMessage().contains("Column [年龄]"));
+    }
+
+    // ========== 9. 自定义 Converter 与自动映射共存、裁剪列索引对齐、RelatedSheet 自动映射 ==========
+
+    public static class TrimUpperStringConverter implements Converter<String> {
+        @Override
+        public Class<?> supportJavaTypeKey() {
+            return String.class;
+        }
+
+        @Override
+        public CellDataTypeEnum supportExcelTypeKey() {
+            return CellDataTypeEnum.STRING;
+        }
+
+        @Override
+        public String convertToJavaData(ReadCellData<?> cellData, ExcelContentProperty contentProperty,
+                                        GlobalConfiguration globalConfiguration) {
+            String v = cellData.getStringValue();
+            return v == null ? null : v.trim().toUpperCase(java.util.Locale.ROOT);
+        }
+
+        @Override
+        public WriteCellData<?> convertToExcelData(String value, ExcelContentProperty contentProperty,
+                                                   GlobalConfiguration globalConfiguration) {
+            return new WriteCellData<>(value == null ? "" : value.trim().toUpperCase(java.util.Locale.ROOT));
+        }
+    }
+
+    @Data
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class CoexistRow {
+        @ExcelProperty("姓名")
+        private String name;
+
+        @ExcelProperty("状态")
+        @ExcelMap({"1=启用", "0=禁用"})
+        private String status;
+    }
+
+    @Test
+    void customConverterCoexistsWithAutoMappingOnExportAndImport() throws Exception {
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        FastExcelPlus.export(Collections.singletonList(new CoexistRow("  alice  ", "1")))
+                .dataClass(CoexistRow.class)
+                .converter(new TrimUpperStringConverter())
+                .writeTo(bos);
+
+        byte[] excelBytes = bos.toByteArray();
+        try (XSSFWorkbook wb = new XSSFWorkbook(new ByteArrayInputStream(excelBytes))) {
+            XSSFSheet sheet = wb.getSheetAt(0);
+            assertEquals("ALICE", sheet.getRow(1).getCell(0).getStringCellValue(), "普通字段应走自定义 Converter");
+            assertEquals("启用", sheet.getRow(1).getCell(1).getStringCellValue(), "映射字段应走 @ExcelMap");
+        }
+
+        // 构造含小写未修剪普通字段与映射标签的回读文件
+        ByteArrayOutputStream importBos = new ByteArrayOutputStream();
+        FastExcel.write(importBos)
+                .head(Arrays.asList(Collections.singletonList("姓名"), Collections.singletonList("状态")))
+                .sheet("s1")
+                .doWrite(Collections.singletonList(Arrays.asList("  bob  ", "禁用")));
+
+        List<CoexistRow> imported = FastExcelPlus.read(importBos.toByteArray(), CoexistRow.class)
+                .converter(new TrimUpperStringConverter())
+                .doRead();
+        assertEquals(1, imported.size());
+        assertEquals("BOB", imported.get(0).getName(), "导入普通字段应走自定义 Converter");
+        assertEquals("0", imported.get(0).getStatus(), "导入映射字段不应被自定义 Converter 覆盖");
+    }
+
+    @Data
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class PrunedWriteRow {
+        @ExcelProperty("内部密级")
+        private String secret;
+
+        @ExcelProperty("部门")
+        @ExcelMerge
+        @ExcelComment(headerComment = "部门说明")
+        private String dept;
+
+        @ExcelProperty("绩效")
+        @ExcelValidation(type = ValidationType.INTEGER, min = 0, max = 100)
+        @ConditionalFormat(type = ConditionalFormat.FormatType.TOP_PERCENT, rank = 20)
+        private Integer score;
+    }
+
+    @Test
+    void excludedColumnsShiftWriteHandlerTargetsAndPercentFormulaIsLocaleSafe() throws Exception {
+        java.util.Locale originalLocale = java.util.Locale.getDefault();
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        try {
+            // 模拟逗号作为小数点的法语 Locale
+            java.util.Locale.setDefault(java.util.Locale.FRANCE);
+            FastExcelPlus.export(Arrays.asList(
+                            new PrunedWriteRow("S1", "研发", 95),
+                            new PrunedWriteRow("S2", "研发", 80)))
+                    .dataClass(PrunedWriteRow.class)
+                    .exclude("secret")
+                    .autoMerge(true)
+                    .writeTo(bos);
+        } finally {
+            java.util.Locale.setDefault(originalLocale);
+        }
+
+        try (XSSFWorkbook wb = new XSSFWorkbook(new ByteArrayInputStream(bos.toByteArray()))) {
+            XSSFSheet sheet = wb.getSheetAt(0);
+            // 排除 secret 后：dept 在第 0 列 (A)，score 在第 1 列 (B)
+            assertEquals(1, sheet.getNumMergedRegions());
+            assertEquals("A2:A3", sheet.getMergedRegion(0).formatAsString());
+            assertNotNull(sheet.getRow(0).getCell(0).getCellComment());
+            assertNull(sheet.getRow(0).getCell(1).getCellComment());
+
+            assertEquals(1, sheet.getDataValidations().size());
+            assertEquals(1, sheet.getDataValidations().get(0).getRegions().getCellRangeAddress(0).getFirstColumn());
+
+            String cfFormula = sheet.getSheetConditionalFormatting()
+                    .getConditionalFormattingAt(0).getRule(0).getFormula1();
+            assertTrue(cfFormula.contains("0.8000"), "非英文 Locale 下公式小数点必须为 '.'，实际: " + cfFormula);
+            assertTrue(cfFormula.contains("$B$2:$B$3"), "裁剪列后条件格式应指向 B 列，实际: " + cfFormula);
+        }
+    }
+
+    @Data
+    @AllArgsConstructor
+    public static class MappedChildItem {
+        @ExcelProperty("明细状态")
+        @ExcelMap({"1=已发货", "0=待发货"})
+        private Integer itemStatus;
+    }
+
+    @Data
+    @AllArgsConstructor
+    public static class MappedParentOrder {
+        @ExcelProperty("订单状态")
+        @ExcelMap({"1=已支付", "0=待支付"})
+        private Integer orderStatus;
+
+        @RelatedSheet(sheetName = "发货明细", relationKey = "orderStatus", createHyperlink = false, dataType = MappedChildItem.class)
+        private List<MappedChildItem> items;
+    }
+
+    @Test
+    void relatedSheetSupportsAutoMappingOnMainAndChildSheets() throws Exception {
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        FastExcelPlus.export(Collections.singletonList(
+                        new MappedParentOrder(1, Collections.singletonList(new MappedChildItem(1)))))
+                .sheetName("主订单")
+                .dataClass(MappedParentOrder.class)
+                .writeTo(bos);
+
+        try (XSSFWorkbook wb = new XSSFWorkbook(new ByteArrayInputStream(bos.toByteArray()))) {
+            assertEquals("已支付", wb.getSheet("主订单").getRow(1).getCell(0).getStringCellValue());
+            assertEquals("已发货", wb.getSheet("发货明细").getRow(1).getCell(0).getStringCellValue());
         }
     }
 }

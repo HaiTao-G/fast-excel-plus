@@ -24,14 +24,23 @@ public class ExcelSheetStyleWriteHandler implements SheetWriteHandler {
 
     private final Class<?> defaultDataClass;
 
+    /**
+     * 构造 Sheet 级样式写处理器（运行期从 WriteSheetHolder 获取实体类）
+     */
     public ExcelSheetStyleWriteHandler() {
         this(null);
     }
 
+    /**
+     * 使用指定实体类构造 Sheet 级样式写处理器
+     */
     public ExcelSheetStyleWriteHandler(Class<?> dataClass) {
         this.defaultDataClass = dataClass;
     }
 
+    /**
+     * Sheet 创建后根据类上的 {@link ExcelSheetStyle} 注解应用冻结窗格、自动筛选、默认列宽、缩放比例与网格线显隐
+     */
     @Override
     public void afterSheetCreate(WriteWorkbookHolder writeWorkbookHolder, WriteSheetHolder writeSheetHolder) {
         Class<?> clazz = writeSheetHolder.getClazz() != null ? writeSheetHolder.getClazz() : defaultDataClass;
@@ -39,7 +48,7 @@ public class ExcelSheetStyleWriteHandler implements SheetWriteHandler {
         if (styleAnnotation == null) {
             return;
         }
-        applySheetStyles(writeSheetHolder.getSheet(), clazz, styleAnnotation);
+        applySheetStyles(writeSheetHolder, writeSheetHolder.getSheet(), clazz, styleAnnotation);
     }
 
     private ExcelSheetStyle findStyleAnnotation(Class<?> clazz) {
@@ -52,7 +61,7 @@ public class ExcelSheetStyleWriteHandler implements SheetWriteHandler {
         return null;
     }
 
-    private void applySheetStyles(Sheet sheet, Class<?> clazz, ExcelSheetStyle styleAnnotation) {
+    private void applySheetStyles(WriteSheetHolder writeSheetHolder, Sheet sheet, Class<?> clazz, ExcelSheetStyle styleAnnotation) {
         int freezeRow = Math.max(0, styleAnnotation.freezeRow());
         int freezeColumn = Math.max(0, styleAnnotation.freezeColumn());
         if (freezeRow > 0 || freezeColumn > 0) {
@@ -61,7 +70,7 @@ public class ExcelSheetStyleWriteHandler implements SheetWriteHandler {
 
         if (styleAnnotation.autoFilter()) {
             int firstRow = Math.max(0, styleAnnotation.autoFilterStartRow());
-            int lastCol = resolveLastColumnIndex(clazz);
+            int lastCol = resolveLastColumnIndex(writeSheetHolder, clazz);
             // 仅覆盖实际表头列，避免在 256 列上挂满多余筛选箭头
             sheet.setAutoFilter(new CellRangeAddress(firstRow, firstRow, 0, lastCol));
         }
@@ -77,11 +86,21 @@ public class ExcelSheetStyleWriteHandler implements SheetWriteHandler {
         sheet.setDisplayGridlines(styleAnnotation.showGridLines());
     }
 
-    private int resolveLastColumnIndex(Class<?> clazz) {
+    private int resolveLastColumnIndex(WriteSheetHolder writeSheetHolder, Class<?> clazz) {
+        int maxCol = 0;
+        if (writeSheetHolder != null && writeSheetHolder.getExcelWriteHeadProperty() != null
+                && writeSheetHolder.getExcelWriteHeadProperty().getHeadMap() != null
+                && !writeSheetHolder.getExcelWriteHeadProperty().getHeadMap().isEmpty()) {
+            for (Integer idx : writeSheetHolder.getExcelWriteHeadProperty().getHeadMap().keySet()) {
+                if (idx != null && idx > maxCol) {
+                    maxCol = idx;
+                }
+            }
+            return maxCol;
+        }
         if (clazz == null) {
             return 0;
         }
-        int maxCol = 0;
         for (Integer idx : ExcelColumnIndexResolver.resolveFieldColumnIndexes(clazz).values()) {
             if (idx != null && idx > maxCol) {
                 maxCol = idx;
