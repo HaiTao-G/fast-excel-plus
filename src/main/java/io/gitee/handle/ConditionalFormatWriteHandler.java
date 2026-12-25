@@ -1,27 +1,26 @@
 package io.gitee.handle;
 
+import cn.idev.excel.write.handler.WorkbookWriteHandler;
+import cn.idev.excel.write.metadata.holder.WriteSheetHolder;
+import cn.idev.excel.write.metadata.holder.WriteWorkbookHolder;
 import io.gitee.annotation.ConditionalFormat;
 import io.gitee.annotation.ConditionalFormats;
-import cn.idev.excel.annotation.ExcelProperty;
-import cn.idev.excel.write.handler.WorkbookWriteHandler;
-import cn.idev.excel.write.metadata.holder.WriteWorkbookHolder;
+import io.gitee.util.ExcelColumnIndexResolver;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.poi.ss.usermodel.*;
 import org.apache.poi.ss.util.CellRangeAddress;
 import org.apache.poi.ss.util.CellReference;
+import org.apache.poi.xssf.streaming.SXSSFWorkbook;
 import org.apache.poi.xssf.usermodel.*;
 
 import java.lang.reflect.Field;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 
 /**
  * Conditional Format Write Handler
  * <p>
- * Applies conditional formatting to cells based on @ConditionalFormat annotations.
- * Supports data bars, color scales, icon sets, and various highlighting rules.
+ * Applies real POI/XSSF conditional formatting rules (data bars, color scales, icon sets,
+ * average, rank, duplicate/unique, and formula rules) based on {@link ConditionalFormat}.
  * </p>
  *
  * @author HaiTao_G
@@ -30,394 +29,363 @@ import java.util.Map;
 @Slf4j
 public class ConditionalFormatWriteHandler implements WorkbookWriteHandler, cn.idev.excel.write.handler.SheetWriteHandler {
 
-	private Class<?> dataClass;
+    private final Class<?> defaultDataClass;
+    private final Map<String, SheetMeta> sheetMetaMap = new LinkedHashMap<>();
 
-	private final Map<Integer, List<ConditionalFormat>> formatMap = new HashMap<>();
+    public ConditionalFormatWriteHandler() {
+        this(null);
+    }
 
-	private int headRowNumber = 1;
+    public ConditionalFormatWriteHandler(Class<?> dataClass) {
+        this.defaultDataClass = dataClass;
+    }
 
-	/**
-	 * Default constructor (for reflection instantiation)
-	 */
-	public ConditionalFormatWriteHandler() {
-		this.dataClass = null;
-	}
+    @Override
+    public void afterSheetCreate(WriteWorkbookHolder writeWorkbookHolder, WriteSheetHolder writeSheetHolder) {
+        Class<?> clazz = writeSheetHolder.getClazz() != null ? writeSheetHolder.getClazz() : defaultDataClass;
+        if (clazz == null) {
+            return;
+        }
+        Map<Integer, List<ConditionalFormat>> formatMap = resolveFormatMap(clazz);
+        if (formatMap.isEmpty()) {
+            return;
+        }
+        int headRowNumber = ExcelColumnIndexResolver.resolveHeadRowNumber(writeSheetHolder);
+        String sheetName = writeSheetHolder.getSheet().getSheetName();
+        sheetMetaMap.put(sheetName, new SheetMeta(formatMap, Math.max(0, headRowNumber)));
+    }
 
-	public ConditionalFormatWriteHandler(Class<?> dataClass) {
-		this.dataClass = dataClass;
-		initFormatMap();
-	}
+    @Override
+    public void afterWorkbookDispose(WriteWorkbookHolder writeWorkbookHolder) {
+        Workbook workbook = writeWorkbookHolder.getWorkbook();
+        XSSFWorkbook xssfWorkbook;
+        if (workbook instanceof XSSFWorkbook) {
+            xssfWorkbook = (XSSFWorkbook) workbook;
+        } else if (workbook instanceof SXSSFWorkbook) {
+            xssfWorkbook = ((SXSSFWorkbook) workbook).getXSSFWorkbook();
+        } else {
+            log.warn("Conditional formatting only supported for XLSX format, current type: {}",
+                    workbook.getClass().getSimpleName());
+            return;
+        }
 
-	/**
-	 * Initialize conditional format mappings
-	 */
-	private void initFormatMap() {
-		if (dataClass == null) {
-			return;
-		}
+        // 若未触发 afterSheetCreate（例如手工直接调用），用 defaultDataClass 兜底所有 Sheet
+        if (sheetMetaMap.isEmpty() && defaultDataClass != null) {
+            Map<Integer, List<ConditionalFormat>> fallback = resolveFormatMap(defaultDataClass);
+            if (!fallback.isEmpty()) {
+                for (int i = 0; i < workbook.getNumberOfSheets(); i++) {
+                    sheetMetaMap.put(workbook.getSheetAt(i).getSheetName(), new SheetMeta(fallback, 1));
+                }
+            }
+        }
 
-		java.util.Set<String> seenFields = new java.util.HashSet<>();
-		int columnIndex = 0;
+        for (int i = 0; i < workbook.getNumberOfSheets(); i++) {
+            Sheet originalSheet = workbook.getSheetAt(i);
+            if (originalSheet == null) {
+                continue;
+            }
+            SheetMeta meta = sheetMetaMap.get(originalSheet.getSheetName());
+            if (meta == null || meta.formatMap.isEmpty()) {
+                continue;
+            }
+            int lastDataRow = originalSheet.getLastRowNum();
+            if (lastDataRow < meta.headRowNumber) {
+                continue;
+            }
+            XSSFSheet xssfSheet = xssfWorkbook.getSheetAt(i);
+            applyConditionalFormats(xssfSheet, meta, lastDataRow);
+        }
+    }
 
-		for (Class<?> current = dataClass; current != null && current != Object.class; current = current.getSuperclass()) {
-			for (Field field : current.getDeclaredFields()) {
-				if (java.lang.reflect.Modifier.isStatic(field.getModifiers()) || field.isSynthetic()
-						|| !seenFields.add(field.getName())) {
-					continue;
-				}
-				ExcelProperty excelProperty = field.getAnnotation(ExcelProperty.class);
+    private Map<Integer, List<ConditionalFormat>> resolveFormatMap(Class<?> clazz) {
+        Map<Integer, List<ConditionalFormat>> result = new LinkedHashMap<>();
+        Map<Field, Integer> colMap = ExcelColumnIndexResolver.resolveFieldColumnIndexes(clazz);
+        for (Map.Entry<Field, Integer> entry : colMap.entrySet()) {
+            Field field = entry.getKey();
+            List<ConditionalFormat> formats = new ArrayList<>();
+            ConditionalFormat single = field.getAnnotation(ConditionalFormat.class);
+            if (single != null) {
+                formats.add(single);
+            }
+            ConditionalFormats multi = field.getAnnotation(ConditionalFormats.class);
+            if (multi != null) {
+                Collections.addAll(formats, multi.value());
+            }
+            if (!formats.isEmpty()) {
+                result.put(entry.getValue(), formats);
+            }
+        }
+        return result;
+    }
 
-				if (excelProperty != null) {
-					int index = excelProperty.index() >= 0 ? excelProperty.index() : columnIndex;
+    private void applyConditionalFormats(XSSFSheet sheet, SheetMeta meta, int lastDataRow) {
+        XSSFSheetConditionalFormatting sheetCF = sheet.getSheetConditionalFormatting();
+        for (Map.Entry<Integer, List<ConditionalFormat>> entry : meta.formatMap.entrySet()) {
+            int columnIndex = entry.getKey();
+            for (ConditionalFormat format : entry.getValue()) {
+                applyFormat(sheetCF, columnIndex, format, meta.headRowNumber, lastDataRow);
+            }
+        }
+    }
 
-					List<ConditionalFormat> formats = new ArrayList<>();
+    private void applyFormat(XSSFSheetConditionalFormatting sheetCF, int columnIndex,
+                             ConditionalFormat format, int headRowNumber, int lastDataRow) {
+        int startRow = headRowNumber;
+        int endRow = lastDataRow;
+        if (!format.applyToAll()) {
+            startRow = Math.max(0, headRowNumber + format.startRow() - 1);
+            if (format.endRow() > 0) {
+                endRow = Math.min(lastDataRow, headRowNumber + format.endRow() - 1);
+            }
+        }
+        if (endRow < startRow) {
+            return;
+        }
 
-					// Check for single annotation
-					ConditionalFormat singleFormat = field.getAnnotation(ConditionalFormat.class);
-					if (singleFormat != null) {
-						formats.add(singleFormat);
-					}
+        CellRangeAddress[] regions = {new CellRangeAddress(startRow, endRow, columnIndex, columnIndex)};
+        try {
+            switch (format.type()) {
+                case DATA_BAR:
+                    applyDataBar(sheetCF, regions, format);
+                    break;
+                case COLOR_SCALE:
+                    applyColorScale(sheetCF, regions, format);
+                    break;
+                case ICON_SET:
+                    applyIconSet(sheetCF, regions, format);
+                    break;
+                case ABOVE_AVERAGE:
+                case BELOW_AVERAGE:
+                    applyAverageRule(sheetCF, regions, format);
+                    break;
+                case TOP_N:
+                case BOTTOM_N:
+                case TOP_PERCENT:
+                case BOTTOM_PERCENT:
+                    applyRankRule(sheetCF, regions, format);
+                    break;
+                case DUPLICATE_VALUES:
+                case UNIQUE_VALUES:
+                    applyDuplicateRule(sheetCF, regions, format);
+                    break;
+                case FORMULA:
+                    applyFormulaRule(sheetCF, regions, format);
+                    break;
+                default:
+                    log.warn("Unsupported conditional format type: {}", format.type());
+            }
+        } catch (Exception e) {
+            log.error("Failed to apply conditional format {} to column {}", format.type(), columnIndex, e);
+        }
+    }
 
-					// Check for multiple annotations
-					ConditionalFormats multipleFormats = field.getAnnotation(ConditionalFormats.class);
-					if (multipleFormats != null) {
-						for (ConditionalFormat format : multipleFormats.value()) {
-							formats.add(format);
-						}
-					}
+    private void applyDataBar(XSSFSheetConditionalFormatting sheetCF, CellRangeAddress[] regions,
+                              ConditionalFormat format) {
+        byte[] rgb = hexToRgb(format.color(), new byte[]{0x63, (byte) 0x8E, (byte) 0xC6});
+        XSSFConditionalFormattingRule rule = sheetCF.createConditionalFormattingRule(new XSSFColor(rgb, null));
+        XSSFDataBarFormatting dataBar = rule.getDataBarFormatting();
+        if (dataBar != null) {
+            dataBar.setIconOnly(format.showBarOnly());
+        }
+        sheetCF.addConditionalFormatting(regions, rule);
+    }
 
-					if (!formats.isEmpty()) {
-						formatMap.put(index, formats);
-						log.debug("Registered {} conditional format(s) for column {}: {}", formats.size(), index,
-								field.getName());
-					}
+    private void applyColorScale(XSSFSheetConditionalFormatting sheetCF, CellRangeAddress[] regions,
+                                 ConditionalFormat format) {
+        XSSFConditionalFormattingRule rule = sheetCF.createConditionalFormattingColorScaleRule();
+        XSSFColorScaleFormatting colorScale = rule.getColorScaleFormatting();
+        boolean hasMid = format.midColor() != null && !format.midColor().isEmpty();
+        colorScale.setNumControlPoints(hasMid ? 3 : 2);
 
-					columnIndex++;
-				}
-			}
-		}
+        ConditionalFormattingThreshold[] thresholds = colorScale.getThresholds();
+        thresholds[0].setRangeType(ConditionalFormattingThreshold.RangeType.MIN);
+        if (hasMid) {
+            thresholds[1].setRangeType(ConditionalFormattingThreshold.RangeType.PERCENTILE);
+            thresholds[1].setValue(50d);
+            thresholds[2].setRangeType(ConditionalFormattingThreshold.RangeType.MAX);
+            colorScale.setColors(new XSSFColor[]{
+                    new XSSFColor(hexToRgb(format.minColor(), new byte[]{(byte) 0xF8, 0x69, 0x6B}), null),
+                    new XSSFColor(hexToRgb(format.midColor(), new byte[]{(byte) 0xFF, (byte) 0xEB, (byte) 0x84}), null),
+                    new XSSFColor(hexToRgb(format.maxColor(), new byte[]{0x63, (byte) 0xBE, 0x7B}), null)
+            });
+        } else {
+            thresholds[1].setRangeType(ConditionalFormattingThreshold.RangeType.MAX);
+            colorScale.setColors(new XSSFColor[]{
+                    new XSSFColor(hexToRgb(format.minColor(), new byte[]{(byte) 0xF8, 0x69, 0x6B}), null),
+                    new XSSFColor(hexToRgb(format.maxColor(), new byte[]{0x63, (byte) 0xBE, 0x7B}), null)
+            });
+        }
+        sheetCF.addConditionalFormatting(regions, rule);
+    }
 
-		log.info("Initialized conditional formatting for {} columns", formatMap.size());
-	}
+    private void applyIconSet(XSSFSheetConditionalFormatting sheetCF, CellRangeAddress[] regions,
+                              ConditionalFormat format) {
+        IconMultiStateFormatting.IconSet iconSetType = mapIconSetType(format.iconSet());
+        XSSFConditionalFormattingRule rule = sheetCF.createConditionalFormattingRule(iconSetType);
+        XSSFIconMultiStateFormatting iconFmt = rule.getMultiStateFormatting();
+        if (iconFmt != null) {
+            iconFmt.setReversed(format.reverseIcons());
+            iconFmt.setIconOnly(format.showIconOnly());
+        }
+        sheetCF.addConditionalFormatting(regions, rule);
+    }
 
-	// SheetWriteHandler methods
-	@Override
-	public void beforeSheetCreate(WriteWorkbookHolder writeWorkbookHolder, cn.idev.excel.write.metadata.holder.WriteSheetHolder writeSheetHolder) {
-		// Initialize from data class if not already initialized
-		if (dataClass == null && writeSheetHolder.getClazz() != null) {
-			this.dataClass = writeSheetHolder.getClazz();
-			initFormatMap();
-			log.info("Initialized ConditionalFormatWriteHandler with data class: {}", dataClass.getSimpleName());
-		}
-	}
+    private void applyAverageRule(XSSFSheetConditionalFormatting sheetCF, CellRangeAddress[] regions,
+                                  ConditionalFormat format) {
+        CellRangeAddress range = regions[0];
+        String col = CellReference.convertNumToColString(range.getFirstColumn());
+        int firstRowExcel = range.getFirstRow() + 1;
+        int lastRowExcel = range.getLastRow() + 1;
+        String op = format.type() == ConditionalFormat.FormatType.ABOVE_AVERAGE ? ">" : "<";
+        String formula = String.format("%s%d%sAVERAGE($%s$%d:$%s$%d)",
+                col, firstRowExcel, op, col, firstRowExcel, col, lastRowExcel);
+        applyStyledFormula(sheetCF, regions, formula, format);
+    }
 
-	@Override
-	public void afterSheetCreate(WriteWorkbookHolder writeWorkbookHolder, cn.idev.excel.write.metadata.holder.WriteSheetHolder writeSheetHolder) {
-		// No action needed - formats will be applied in afterWorkbookDispose
-		log.debug("Sheet created, conditional formats will be applied after all data is written");
-	}
+    private void applyRankRule(XSSFSheetConditionalFormatting sheetCF, CellRangeAddress[] regions,
+                               ConditionalFormat format) {
+        CellRangeAddress range = regions[0];
+        String col = CellReference.convertNumToColString(range.getFirstColumn());
+        int firstRowExcel = range.getFirstRow() + 1;
+        int lastRowExcel = range.getLastRow() + 1;
+        int rank = Math.max(1, format.rank());
+        String absRange = String.format("$%s$%d:$%s$%d", col, firstRowExcel, col, lastRowExcel);
+        String cellRef = col + firstRowExcel;
 
-	// WorkbookWriteHandler methods
-	@Override
-	public void beforeWorkbookCreate() {
-		// No action needed
-	}
+        String formula;
+        switch (format.type()) {
+            case TOP_N:
+                formula = String.format("%s>=LARGE(%s,MIN(%d,COUNT(%s)))", cellRef, absRange, rank, absRange);
+                break;
+            case BOTTOM_N:
+                formula = String.format("%s<=SMALL(%s,MIN(%d,COUNT(%s)))", cellRef, absRange, rank, absRange);
+                break;
+            case TOP_PERCENT: {
+                double p = Math.max(0.0, Math.min(1.0, 1.0 - rank / 100.0));
+                formula = String.format("%s>=PERCENTILE(%s,%.4f)", cellRef, absRange, p);
+                break;
+            }
+            case BOTTOM_PERCENT: {
+                double p = Math.max(0.0, Math.min(1.0, rank / 100.0));
+                formula = String.format("%s<=PERCENTILE(%s,%.4f)", cellRef, absRange, p);
+                break;
+            }
+            default:
+                return;
+        }
+        applyStyledFormula(sheetCF, regions, formula, format);
+    }
 
-	@Override
-	public void afterWorkbookCreate(WriteWorkbookHolder writeWorkbookHolder) {
-		// No action needed
-	}
+    private void applyDuplicateRule(XSSFSheetConditionalFormatting sheetCF, CellRangeAddress[] regions,
+                                    ConditionalFormat format) {
+        CellRangeAddress range = regions[0];
+        String col = CellReference.convertNumToColString(range.getFirstColumn());
+        int firstRowExcel = range.getFirstRow() + 1;
+        int lastRowExcel = range.getLastRow() + 1;
+        String cmp = format.type() == ConditionalFormat.FormatType.DUPLICATE_VALUES ? ">1" : "=1";
+        String formula = String.format("COUNTIF($%s$%d:$%s$%d,%s%d)%s",
+                col, firstRowExcel, col, lastRowExcel, col, firstRowExcel, cmp);
+        applyStyledFormula(sheetCF, regions, formula, format);
+    }
 
-	@Override
-	public void afterWorkbookDispose(WriteWorkbookHolder writeWorkbookHolder) {
-		if (formatMap.isEmpty()) {
-			log.debug("No conditional formats to apply");
-			return;
-		}
+    private void applyFormulaRule(XSSFSheetConditionalFormatting sheetCF, CellRangeAddress[] regions,
+                                  ConditionalFormat format) {
+        if (format.formula() == null || format.formula().trim().isEmpty()) {
+            log.warn("Formula-based conditional format requires formula to be specified");
+            return;
+        }
+        applyStyledFormula(sheetCF, regions, format.formula(), format);
+    }
 
-		Workbook workbook = writeWorkbookHolder.getWorkbook();
+    private void applyStyledFormula(XSSFSheetConditionalFormatting sheetCF, CellRangeAddress[] regions,
+                                    String formula, ConditionalFormat format) {
+        XSSFConditionalFormattingRule rule = sheetCF.createConditionalFormattingRule(formula);
 
-		// Support both XSSFWorkbook and SXSSFWorkbook
-		XSSFWorkbook xssfWorkbook;
-		if (workbook instanceof XSSFWorkbook) {
-			xssfWorkbook = (XSSFWorkbook) workbook;
-		}
-		else if (workbook instanceof org.apache.poi.xssf.streaming.SXSSFWorkbook) {
-			// SXSSFWorkbook is used for streaming (when inMemory=false)
-			// We need to access the underlying XSSFWorkbook
-			org.apache.poi.xssf.streaming.SXSSFWorkbook sxssfWorkbook = (org.apache.poi.xssf.streaming.SXSSFWorkbook) workbook;
-			xssfWorkbook = sxssfWorkbook.getXSSFWorkbook();
-			log.debug("Using SXSSF workbook, accessing underlying XSSF workbook for conditional formatting");
-		}
-		else {
-			log.warn("Conditional formatting only supported for XLSX format, current type: {}", workbook.getClass().getSimpleName());
-			return;
-		}
+        byte[] fillRgb = hexToRgb(format.fillColor(), null);
+        if (fillRgb != null) {
+            XSSFPatternFormatting patternFmt = rule.createPatternFormatting();
+            patternFmt.setFillBackgroundColor(new XSSFColor(fillRgb, null));
+            patternFmt.setFillPattern(PatternFormatting.SOLID_FOREGROUND);
+        }
 
-		// Apply to all sheets
-		// Get the last row number from the original workbook (which has the data)
-		int lastDataRow = 0;
-		for (int i = 0; i < workbook.getNumberOfSheets(); i++) {
-			Sheet originalSheet = workbook.getSheetAt(i);
-			if (originalSheet != null && originalSheet.getLastRowNum() > headRowNumber) {
-				lastDataRow = originalSheet.getLastRowNum();
-				log.debug("Original sheet {} has {} rows", originalSheet.getSheetName(), lastDataRow + 1);
-			}
-		}
+        byte[] fontRgb = hexToRgb(format.fontColor(), null);
+        if (fontRgb != null) {
+            XSSFFontFormatting fontFmt = rule.createFontFormatting();
+            fontFmt.setFontColor(new XSSFColor(fontRgb, null));
+        }
 
-		// Now apply formatting to XSSF sheets using the row count from original workbook
-		for (int i = 0; i < xssfWorkbook.getNumberOfSheets(); i++) {
-			XSSFSheet xssfSheet = xssfWorkbook.getSheetAt(i);
-			applyConditionalFormats(xssfSheet, lastDataRow);
-		}
+        sheetCF.addConditionalFormatting(regions, rule);
+    }
 
-		log.info("Applied conditional formatting to {} columns", formatMap.size());
-	}
+    private byte[] hexToRgb(String hexColor, byte[] fallback) {
+        if (hexColor == null || hexColor.isEmpty()) {
+            return fallback;
+        }
+        String hex = hexColor.startsWith("#") ? hexColor.substring(1) : hexColor;
+        if (hex.length() != 6) {
+            log.warn("Invalid hex color: {}", hexColor);
+            return fallback;
+        }
+        try {
+            return new byte[]{
+                    (byte) Integer.parseInt(hex.substring(0, 2), 16),
+                    (byte) Integer.parseInt(hex.substring(2, 4), 16),
+                    (byte) Integer.parseInt(hex.substring(4, 6), 16)
+            };
+        } catch (NumberFormatException e) {
+            log.warn("Invalid hex color: {}", hexColor);
+            return fallback;
+        }
+    }
 
-	/**
-	 * Apply conditional formats to sheet
-	 */
-	private void applyConditionalFormats(XSSFSheet sheet, int lastDataRow) {
-		if (lastDataRow <= headRowNumber) {
-			log.debug("Sheet {} has no data rows (lastRow={}), skipping conditional formatting",
-					sheet.getSheetName(), lastDataRow);
-			return;
-		}
+    private IconMultiStateFormatting.IconSet mapIconSetType(ConditionalFormat.IconSetType iconSetType) {
+        switch (iconSetType) {
+            case THREE_ARROWS:
+                return IconMultiStateFormatting.IconSet.GYR_3_ARROW;
+            case THREE_ARROWS_GRAY:
+                return IconMultiStateFormatting.IconSet.GREY_3_ARROWS;
+            case THREE_FLAGS:
+                return IconMultiStateFormatting.IconSet.GYR_3_FLAGS;
+            case THREE_TRAFFIC_LIGHTS_1:
+                return IconMultiStateFormatting.IconSet.GYR_3_TRAFFIC_LIGHTS;
+            case THREE_TRAFFIC_LIGHTS_2:
+                return IconMultiStateFormatting.IconSet.GYR_3_TRAFFIC_LIGHTS_BOX;
+            case THREE_SIGNS:
+                return IconMultiStateFormatting.IconSet.GYR_3_SHAPES;
+            case THREE_SYMBOLS:
+                return IconMultiStateFormatting.IconSet.GYR_3_SYMBOLS_CIRCLE;
+            case THREE_SYMBOLS_2:
+                return IconMultiStateFormatting.IconSet.GYR_3_SYMBOLS;
+            case FOUR_ARROWS:
+                return IconMultiStateFormatting.IconSet.GYR_4_ARROWS;
+            case FOUR_ARROWS_GRAY:
+                return IconMultiStateFormatting.IconSet.GREY_4_ARROWS;
+            case FOUR_RATING:
+                return IconMultiStateFormatting.IconSet.RATINGS_4;
+            case FOUR_RED_TO_BLACK:
+                return IconMultiStateFormatting.IconSet.RB_4_TRAFFIC_LIGHTS;
+            case FOUR_TRAFFIC_LIGHTS:
+                return IconMultiStateFormatting.IconSet.GYRB_4_TRAFFIC_LIGHTS;
+            case FIVE_ARROWS:
+                return IconMultiStateFormatting.IconSet.GYYYR_5_ARROWS;
+            case FIVE_ARROWS_GRAY:
+                return IconMultiStateFormatting.IconSet.GREY_5_ARROWS;
+            case FIVE_RATING:
+                return IconMultiStateFormatting.IconSet.RATINGS_5;
+            case FIVE_QUARTERS:
+                return IconMultiStateFormatting.IconSet.QUARTERS_5;
+            default:
+                return IconMultiStateFormatting.IconSet.GYR_3_ARROW;
+        }
+    }
 
-		for (Map.Entry<Integer, List<ConditionalFormat>> entry : formatMap.entrySet()) {
-			int columnIndex = entry.getKey();
-			List<ConditionalFormat> formats = entry.getValue();
+    private static final class SheetMeta {
+        final Map<Integer, List<ConditionalFormat>> formatMap;
+        final int headRowNumber;
 
-			for (ConditionalFormat format : formats) {
-				applyFormat(sheet, columnIndex, format, lastDataRow);
-			}
-		}
-	}
-
-	/**
-	 * Apply a single conditional format
-	 */
-	private void applyFormat(XSSFSheet sheet, int columnIndex, ConditionalFormat format, int lastDataRow) {
-		// Determine row range
-		int startRow = headRowNumber;
-		int endRow = lastDataRow;
-
-		if (!format.applyToAll()) {
-			startRow = headRowNumber + format.startRow() - 1;
-			if (format.endRow() > 0) {
-				endRow = headRowNumber + format.endRow() - 1;
-			}
-		}
-
-		// Create cell range
-		CellRangeAddress[] regions = { new CellRangeAddress(startRow, endRow, columnIndex, columnIndex) };
-
-		SheetConditionalFormatting sheetCF = sheet.getSheetConditionalFormatting();
-
-		try {
-			switch (format.type()) {
-				case DATA_BAR:
-					applyDataBar(sheetCF, regions, format);
-					break;
-				case COLOR_SCALE:
-					applyColorScale(sheetCF, regions, format);
-					break;
-				case ICON_SET:
-					applyIconSet(sheetCF, regions, format);
-					break;
-				case ABOVE_AVERAGE:
-				case BELOW_AVERAGE:
-					applyAverageRule(sheetCF, regions, format);
-					break;
-				case TOP_N:
-				case BOTTOM_N:
-				case TOP_PERCENT:
-				case BOTTOM_PERCENT:
-					applyRankRule(sheetCF, regions, format);
-					break;
-				case DUPLICATE_VALUES:
-				case UNIQUE_VALUES:
-					applyDuplicateRule(sheetCF, regions, format);
-					break;
-				case FORMULA:
-					applyFormulaRule(sheetCF, regions, format);
-					break;
-				default:
-					log.warn("Unsupported conditional format type: {}", format.type());
-			}
-
-			log.debug("Applied {} format to column {} rows {}-{}", format.type(), columnIndex, startRow, endRow);
-		}
-		catch (Exception e) {
-			log.error("Failed to apply conditional format {} to column {}", format.type(), columnIndex, e);
-		}
-	}
-
-	/**
-	 * Apply data bar formatting
-	 */
-	private void applyDataBar(SheetConditionalFormatting sheetCF, CellRangeAddress[] regions,
-			ConditionalFormat format) {
-		try {
-			// Use icon set as fallback since data bars have limited API support in POI
-			IconMultiStateFormatting.IconSet iconSetType = IconMultiStateFormatting.IconSet.GYR_3_TRAFFIC_LIGHTS;
-			XSSFConditionalFormattingRule rule = (XSSFConditionalFormattingRule) sheetCF
-				.createConditionalFormattingRule(iconSetType);
-			sheetCF.addConditionalFormatting(regions, rule);
-			log.debug("Applied icon set as data bar alternative");
-		}
-		catch (Exception e) {
-			log.warn("Data bar formatting has limited POI support: {}", e.getMessage());
-		}
-	}
-
-	/**
-	 * Apply color scale formatting
-	 */
-	private void applyColorScale(SheetConditionalFormatting sheetCF, CellRangeAddress[] regions,
-			ConditionalFormat format) {
-		try {
-			// Color scale support is limited, use simple highlighting instead
-			applySimpleHighlight(sheetCF, regions, format);
-		}
-		catch (Exception e) {
-			log.warn("Color scale formatting has limited POI support: {}", e.getMessage());
-		}
-	}
-
-	/**
-	 * Apply icon set formatting
-	 */
-	private void applyIconSet(SheetConditionalFormatting sheetCF, CellRangeAddress[] regions,
-			ConditionalFormat format) {
-		try {
-			IconMultiStateFormatting.IconSet iconSetType = mapIconSetType(format.iconSet());
-			XSSFConditionalFormattingRule rule = (XSSFConditionalFormattingRule) sheetCF
-				.createConditionalFormattingRule(iconSetType);
-			sheetCF.addConditionalFormatting(regions, rule);
-		}
-		catch (Exception e) {
-			log.warn("Icon set formatting error: {}", e.getMessage());
-		}
-	}
-
-	/**
-	 * Apply average-based rule
-	 */
-	private void applyAverageRule(SheetConditionalFormatting sheetCF, CellRangeAddress[] regions,
-			ConditionalFormat format) {
-		applySimpleHighlight(sheetCF, regions, format);
-	}
-
-	/**
-	 * Apply simple highlight formatting
-	 */
-	private void applySimpleHighlight(SheetConditionalFormatting sheetCF, CellRangeAddress[] regions,
-			ConditionalFormat format) {
-		try {
-			// Use formula-based rule for highlighting
-			String formula = String.format("NOT(ISBLANK(%s1))", CellReference.convertNumToColString(regions[0].getFirstColumn()));
-			ConditionalFormattingRule rule = sheetCF.createConditionalFormattingRule(formula);
-
-			PatternFormatting patternFmt = rule.createPatternFormatting();
-			patternFmt.setFillBackgroundColor(IndexedColors.YELLOW.getIndex());
-			patternFmt.setFillPattern(PatternFormatting.SOLID_FOREGROUND);
-
-			sheetCF.addConditionalFormatting(regions, rule);
-		}
-		catch (Exception e) {
-			log.warn("Simple highlight formatting error: {}", e.getMessage());
-		}
-	}
-
-	/**
-	 * Apply rank-based rule
-	 */
-	private void applyRankRule(SheetConditionalFormatting sheetCF, CellRangeAddress[] regions,
-			ConditionalFormat format) {
-		// Note: POI has limited support for top/bottom N rules
-		log.debug("Rank-based conditional formatting has limited POI support: {}", format.type());
-	}
-
-	/**
-	 * Apply duplicate/unique value rule
-	 */
-	private void applyDuplicateRule(SheetConditionalFormatting sheetCF, CellRangeAddress[] regions,
-			ConditionalFormat format) {
-		// Note: POI has limited support for duplicate value rules
-		log.debug("Duplicate value conditional formatting has limited POI support: {}", format.type());
-	}
-
-	/**
-	 * Apply formula-based rule
-	 */
-	private void applyFormulaRule(SheetConditionalFormatting sheetCF, CellRangeAddress[] regions,
-			ConditionalFormat format) {
-		if (format.formula().isEmpty()) {
-			log.warn("Formula-based conditional format requires formula to be specified");
-			return;
-		}
-
-		ConditionalFormattingRule rule = sheetCF.createConditionalFormattingRule(format.formula());
-
-		PatternFormatting patternFmt = rule.createPatternFormatting();
-		byte[] fillRgb = hexToRgb(format.fillColor());
-		patternFmt.setFillBackgroundColor(IndexedColors.WHITE.getIndex());
-
-		FontFormatting fontFmt = rule.createFontFormatting();
-		byte[] fontRgb = hexToRgb(format.fontColor());
-
-		sheetCF.addConditionalFormatting(regions, rule);
-	}
-
-	/**
-	 * Convert hex color to RGB byte array
-	 */
-	private byte[] hexToRgb(String hexColor) {
-		String hex = hexColor.startsWith("#") ? hexColor.substring(1) : hexColor;
-		return new byte[] { (byte) Integer.parseInt(hex.substring(0, 2), 16),
-				(byte) Integer.parseInt(hex.substring(2, 4), 16), (byte) Integer.parseInt(hex.substring(4, 6), 16) };
-	}
-
-	/**
-	 * Map icon set type to POI enum
-	 */
-	private IconMultiStateFormatting.IconSet mapIconSetType(ConditionalFormat.IconSetType iconSetType) {
-		switch (iconSetType) {
-			case THREE_ARROWS:
-				return IconMultiStateFormatting.IconSet.GYR_3_ARROW;
-			case THREE_ARROWS_GRAY:
-				return IconMultiStateFormatting.IconSet.GREY_3_ARROWS;
-			case THREE_FLAGS:
-				return IconMultiStateFormatting.IconSet.GYR_3_FLAGS;
-			case THREE_TRAFFIC_LIGHTS_1:
-				return IconMultiStateFormatting.IconSet.GYR_3_TRAFFIC_LIGHTS;
-			case THREE_TRAFFIC_LIGHTS_2:
-				return IconMultiStateFormatting.IconSet.GYR_3_TRAFFIC_LIGHTS_BOX;
-			case THREE_SIGNS:
-				return IconMultiStateFormatting.IconSet.GYR_3_SYMBOLS_CIRCLE;
-			case THREE_SYMBOLS:
-				return IconMultiStateFormatting.IconSet.GYR_3_SYMBOLS_CIRCLE;
-			case THREE_SYMBOLS_2:
-				return IconMultiStateFormatting.IconSet.GYR_3_SYMBOLS;
-			case FOUR_ARROWS:
-			case FOUR_ARROWS_GRAY:
-				return IconMultiStateFormatting.IconSet.GREY_4_ARROWS;
-			case FOUR_RATING:
-				return IconMultiStateFormatting.IconSet.RATINGS_4;
-			case FOUR_RED_TO_BLACK:
-			case FOUR_TRAFFIC_LIGHTS:
-				return IconMultiStateFormatting.IconSet.GREY_4_ARROWS;
-			case FIVE_ARROWS:
-			case FIVE_ARROWS_GRAY:
-				return IconMultiStateFormatting.IconSet.GREY_5_ARROWS;
-			case FIVE_RATING:
-				return IconMultiStateFormatting.IconSet.RATINGS_5;
-			case FIVE_QUARTERS:
-				return IconMultiStateFormatting.IconSet.QUARTERS_5;
-			default:
-				return IconMultiStateFormatting.IconSet.GYR_3_ARROW;
-		}
-	}
-
+        SheetMeta(Map<Integer, List<ConditionalFormat>> formatMap, int headRowNumber) {
+            this.formatMap = formatMap;
+            this.headRowNumber = headRowNumber;
+        }
+    }
 }

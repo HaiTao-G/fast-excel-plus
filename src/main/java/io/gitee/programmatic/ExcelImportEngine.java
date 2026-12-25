@@ -23,6 +23,8 @@ import io.gitee.handle.SimpleImageReadListener;
 import io.gitee.listener.FlattenListReadListener;
 import io.gitee.listener.ImportProgressListener;
 import io.gitee.listener.ProgressReadListener;
+import io.gitee.mapping.ExcelMappingContext;
+import io.gitee.mapping.MappingConverterRegistrar;
 import io.gitee.vo.ErrorMessage;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.BeanUtils;
@@ -112,27 +114,18 @@ public class ExcelImportEngine {
         }
 
         // 4. 构建 ExcelReaderBuilder 并执行读取
-        ExcelReaderBuilder readerBuilder = FastExcel.read(actualStream, dataClass, listener)
-                .registerConverter(LocalDateStringConverter.INSTANCE)
-                .registerConverter(LocalDateTimeStringConverter.INSTANCE)
-                .ignoreEmptyRow(config.isIgnoreEmptyRow());
+        ExcelMappingContext.pushScope(config.getMappings());
+        try {
+            ExcelReaderBuilder readerBuilder = createReaderBuilder(
+                    actualStream, dataClass, listener, config, needsImage, needsNestedProperty);
+            buildSheetBuilder(readerBuilder, config).doRead();
 
-        if (StringUtils.hasText(config.getPassword())) {
-            readerBuilder.password(config.getPassword());
+            @SuppressWarnings("unchecked")
+            List<T> dataList = (List<T>) listener.getList();
+            return new ImportResult<>(dataList, listener.getErrors());
+        } finally {
+            ExcelMappingContext.popScope();
         }
-        if (needsImage) {
-            readerBuilder.registerConverter(new ImageBytesConverter());
-        }
-        if (needsNestedProperty) {
-            readerBuilder.registerConverter(new NestedObjectConverter());
-        }
-        registerConverters(readerBuilder, config);
-
-        buildSheetBuilder(readerBuilder, config).doRead();
-
-        @SuppressWarnings("unchecked")
-        List<T> dataList = (List<T>) listener.getList();
-        return new ImportResult<>(dataList, listener.getErrors());
     }
 
     /**
@@ -182,24 +175,17 @@ public class ExcelImportEngine {
                 ? new ProgressReadListener<>(config.getProgressListener(), batchListener, config.getProgressInterval())
                 : batchListener;
 
-        ExcelReaderBuilder readerBuilder = FastExcel.read(inputStream, dataClass, activeListener)
-                .registerConverter(LocalDateStringConverter.INSTANCE)
-                .registerConverter(LocalDateTimeStringConverter.INSTANCE)
-                .ignoreEmptyRow(config.isIgnoreEmptyRow());
-
-        if (StringUtils.hasText(config.getPassword())) {
-            readerBuilder.password(config.getPassword());
+        ExcelMappingContext.pushScope(config.getMappings());
+        try {
+            ExcelReaderBuilder readerBuilder = createReaderBuilder(
+                    inputStream, dataClass, activeListener, config,
+                    hasAnnotationOnFields(dataClass, ExcelImage.class),
+                    hasAnnotationOnFields(dataClass, NestedProperty.class));
+            buildSheetBuilder(readerBuilder, config).doRead();
+            return batchListener.getTotalCount();
+        } finally {
+            ExcelMappingContext.popScope();
         }
-        if (hasAnnotationOnFields(dataClass, ExcelImage.class)) {
-            readerBuilder.registerConverter(new ImageBytesConverter());
-        }
-        if (hasAnnotationOnFields(dataClass, NestedProperty.class)) {
-            readerBuilder.registerConverter(new NestedObjectConverter());
-        }
-        registerConverters(readerBuilder, config);
-
-        buildSheetBuilder(readerBuilder, config).doRead();
-        return batchListener.getTotalCount();
     }
 
     /**
@@ -323,43 +309,49 @@ public class ExcelImportEngine {
         if (config.getHeadRowNumber() != null) {
             sheetBuilder.headRowNumber(config.getHeadRowNumber());
         }
+        MappingConverterRegistrar.registerForReadSheet(sheetBuilder, dataClass);
         registerSheetConverters(sheetBuilder, config);
 
+        ExcelMappingContext.pushScope(config.getMappings());
         ImportResult<T> result;
-        if (needsFlattenList) {
-            FlattenListReadListener<T> flattenListener = new FlattenListReadListener<>(dataClass);
-            FlattenListReadListener<T> activeListener = config.getProgressListener() != null
-                    ? new FlattenListProgressWrapper<>(config.getProgressListener(), flattenListener,
-                    config.getProgressInterval(), dataClass)
-                    : flattenListener;
-            ReadSheet readSheet = sheetBuilder.registerReadListener(activeListener).build();
-            excelReader.read(readSheet);
-            result = new ImportResult<>(activeListener.getResult(), Collections.emptyList());
-        } else {
-            ListAnalysisEventListener<?> listener = config.getReadListener();
-            if (listener == null) {
-                if (needsImage) {
-                    ImportExcel.ImageReadMode mode = config.getImageReadMode() != null
-                            ? config.getImageReadMode() : ImportExcel.ImageReadMode.AUTO;
-                    listener = mode == ImportExcel.ImageReadMode.BASE64
-                            ? new SimpleImageReadListener()
-                            : new HybridImageReadListener(excelBytes);
-                } else {
-                    listener = BeanUtils.instantiateClass(config.getReadListenerClass());
+        try {
+            if (needsFlattenList) {
+                FlattenListReadListener<T> flattenListener = new FlattenListReadListener<>(dataClass);
+                FlattenListReadListener<T> activeListener = config.getProgressListener() != null
+                        ? new FlattenListProgressWrapper<>(config.getProgressListener(), flattenListener,
+                        config.getProgressInterval(), dataClass)
+                        : flattenListener;
+                ReadSheet readSheet = sheetBuilder.registerReadListener(activeListener).build();
+                excelReader.read(readSheet);
+                result = new ImportResult<>(activeListener.getResult(), Collections.emptyList());
+            } else {
+                ListAnalysisEventListener<?> listener = config.getReadListener();
+                if (listener == null) {
+                    if (needsImage) {
+                        ImportExcel.ImageReadMode mode = config.getImageReadMode() != null
+                                ? config.getImageReadMode() : ImportExcel.ImageReadMode.AUTO;
+                        listener = mode == ImportExcel.ImageReadMode.BASE64
+                                ? new SimpleImageReadListener()
+                                : new HybridImageReadListener(excelBytes);
+                    } else {
+                        listener = BeanUtils.instantiateClass(config.getReadListenerClass());
+                    }
                 }
+                if (config.getProgressListener() != null) {
+                    listener = wrapWithProgress(listener, config.getProgressListener(), config.getProgressInterval());
+                }
+                sheetBuilder.head(dataClass).registerReadListener(listener);
+                if (needsImage) {
+                    sheetBuilder.registerConverter(new ImageBytesConverter());
+                }
+                if (needsNestedProperty) {
+                    sheetBuilder.registerConverter(new NestedObjectConverter());
+                }
+                excelReader.read(sheetBuilder.build());
+                result = new ImportResult<>((List<T>) listener.getList(), listener.getErrors());
             }
-            if (config.getProgressListener() != null) {
-                listener = wrapWithProgress(listener, config.getProgressListener(), config.getProgressInterval());
-            }
-            sheetBuilder.head(dataClass).registerReadListener(listener);
-            if (needsImage) {
-                sheetBuilder.registerConverter(new ImageBytesConverter());
-            }
-            if (needsNestedProperty) {
-                sheetBuilder.registerConverter(new NestedObjectConverter());
-            }
-            excelReader.read(sheetBuilder.build());
-            result = new ImportResult<>((List<T>) listener.getList(), listener.getErrors());
+        } finally {
+            ExcelMappingContext.popScope();
         }
 
         if (task.getConsumer() != null) {
@@ -376,17 +368,45 @@ public class ExcelImportEngine {
                 config.getProgressInterval(), config.getDataClass())
                 : flattenListener;
 
-        ExcelReaderBuilder readerBuilder = FastExcel.read(inputStream, activeListener)
+        ExcelMappingContext.pushScope(config.getMappings());
+        try {
+            ExcelReaderBuilder readerBuilder = createReaderBuilder(
+                    inputStream, null, activeListener, config, false, false);
+            MappingConverterRegistrar.registerForRead(readerBuilder, config.getDataClass());
+            buildSheetBuilder(readerBuilder, config).doRead();
+            return new ImportResult<>(activeListener.getResult(), Collections.emptyList());
+        } finally {
+            ExcelMappingContext.popScope();
+        }
+    }
+
+    private ExcelReaderBuilder createReaderBuilder(InputStream inputStream,
+                                                   Class<?> headClass,
+                                                   AnalysisEventListener<?> listener,
+                                                   ImportConfig<?> config,
+                                                   boolean needsImage,
+                                                   boolean needsNestedProperty) {
+        ExcelReaderBuilder readerBuilder = (headClass != null
+                ? FastExcel.read(inputStream, headClass, listener)
+                : FastExcel.read(inputStream, listener))
                 .registerConverter(LocalDateStringConverter.INSTANCE)
                 .registerConverter(LocalDateTimeStringConverter.INSTANCE)
                 .ignoreEmptyRow(config.isIgnoreEmptyRow());
+
         if (StringUtils.hasText(config.getPassword())) {
             readerBuilder.password(config.getPassword());
         }
+        if (needsImage) {
+            readerBuilder.registerConverter(new ImageBytesConverter());
+        }
+        if (needsNestedProperty) {
+            readerBuilder.registerConverter(new NestedObjectConverter());
+        }
+        if (headClass != null) {
+            MappingConverterRegistrar.registerForRead(readerBuilder, headClass);
+        }
         registerConverters(readerBuilder, config);
-
-        buildSheetBuilder(readerBuilder, config).doRead();
-        return new ImportResult<>(activeListener.getResult(), Collections.emptyList());
+        return readerBuilder;
     }
 
     private void registerConverters(ExcelReaderBuilder readerBuilder, ImportConfig<?> config) {
@@ -436,7 +456,7 @@ public class ExcelImportEngine {
             }
             return baos.toByteArray();
         } catch (IOException e) {
-            throw new io.gitee.kit.ExcelException("Failed to read Excel InputStream: " + e.getMessage());
+            throw new io.gitee.kit.ExcelException("Failed to read Excel InputStream: " + e.getMessage(), e);
         }
     }
 

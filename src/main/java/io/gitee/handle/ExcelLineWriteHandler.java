@@ -1,20 +1,22 @@
 package io.gitee.handle;
 
-import io.gitee.annotation.ExcelLine;
 import cn.idev.excel.write.handler.RowWriteHandler;
 import cn.idev.excel.write.metadata.holder.WriteSheetHolder;
 import cn.idev.excel.write.metadata.holder.WriteTableHolder;
+import io.gitee.annotation.ExcelLine;
+import io.gitee.util.ExcelColumnIndexResolver;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.Row;
 
 import java.lang.reflect.Field;
+import java.util.HashMap;
+import java.util.Map;
 
 /**
  * Excel Line Number Write Handler
  * <p>
- * Automatically fills row numbers for fields annotated with @ExcelLine
- * Row numbers start from 1 for the first data row (excluding header)
+ * Automatically fills 1-based row numbers per sheet for fields annotated with {@link ExcelLine}.
  * </p>
  *
  * @author HaiTao_G
@@ -23,93 +25,50 @@ import java.lang.reflect.Field;
 @Slf4j
 public class ExcelLineWriteHandler implements RowWriteHandler {
 
-    /**
-     * Data class
-     */
-    private final Class<?> dataClass;
+    private final Class<?> defaultDataClass;
+    private final Map<Class<?>, Integer> classLineColCache = new HashMap<>();
+    private final Map<String, Integer> sheetCounters = new HashMap<>();
 
-    /**
-     * Column index for @ExcelLine field
-     */
-    private Integer lineColumnIndex = null;
-
-    /**
-     * Row number counter (starts from 1)
-     */
-    private int currentRowNumber = 1;
-
-    /**
-     * Constructor
-     *
-     * @param dataClass Data class
-     */
     public ExcelLineWriteHandler(Class<?> dataClass) {
-        this.dataClass = dataClass;
-        initLineColumn();
+        this.defaultDataClass = dataClass;
+        if (dataClass != null) {
+            classLineColCache.put(dataClass, resolveLineColumn(dataClass));
+        }
     }
 
-    /**
-     * Initialize line column index
-     */
-    private void initLineColumn() {
-        if (dataClass == null) {
-            return;
-        }
-
-        Field[] fields = dataClass.getDeclaredFields();
-        for (int i = 0; i < fields.length; i++) {
-            Field field = fields[i];
-            if (field.isAnnotationPresent(ExcelLine.class)) {
-                // Find the column index by checking @ExcelProperty annotation
-                cn.idev.excel.annotation.ExcelProperty excelProperty =
-                    field.getAnnotation(cn.idev.excel.annotation.ExcelProperty.class);
-
-                if (excelProperty != null) {
-                    lineColumnIndex = excelProperty.index() >= 0 ? excelProperty.index() : i;
-                    log.info("Found @ExcelLine field '{}' at column index {}", field.getName(), lineColumnIndex);
-                    break;
-                }
+    private Integer resolveLineColumn(Class<?> clazz) {
+        for (Map.Entry<Field, Integer> entry : ExcelColumnIndexResolver.resolveFieldColumnIndexes(clazz).entrySet()) {
+            if (entry.getKey().isAnnotationPresent(ExcelLine.class)) {
+                return entry.getValue();
             }
         }
-    }
-
-    @Override
-    public void beforeRowCreate(WriteSheetHolder writeSheetHolder, WriteTableHolder writeTableHolder,
-                                Integer rowIndex, Integer relativeRowIndex, Boolean isHead) {
-        // No action needed
-    }
-
-    @Override
-    public void afterRowCreate(WriteSheetHolder writeSheetHolder, WriteTableHolder writeTableHolder,
-                               Row row, Integer relativeRowIndex, Boolean isHead) {
-        // No action needed
+        return -1;
     }
 
     @Override
     public void afterRowDispose(WriteSheetHolder writeSheetHolder, WriteTableHolder writeTableHolder,
                                 Row row, Integer relativeRowIndex, Boolean isHead) {
-        // Skip header row
-        if (isHead != null && isHead) {
+        if (Boolean.TRUE.equals(isHead) || row == null) {
+            return;
+        }
+        Class<?> clazz = writeSheetHolder.getClazz() != null ? writeSheetHolder.getClazz() : defaultDataClass;
+        if (clazz == null) {
+            return;
+        }
+        Integer colIndex = classLineColCache.computeIfAbsent(clazz, this::resolveLineColumn);
+        if (colIndex == null || colIndex < 0) {
             return;
         }
 
-        // Skip if no @ExcelLine field found
-        if (lineColumnIndex == null) {
-            return;
-        }
+        String sheetName = writeSheetHolder.getSheet().getSheetName();
+        int rowNumber = sheetCounters.getOrDefault(sheetName, 0) + 1;
+        sheetCounters.put(sheetName, rowNumber);
 
-        // Fill row number
-        Cell cell = row.getCell(lineColumnIndex);
+        Cell cell = row.getCell(colIndex);
         if (cell == null) {
-            cell = row.createCell(lineColumnIndex);
+            cell = row.createCell(colIndex);
         }
-
-        // Set row number (starts from 1)
-        cell.setCellValue(currentRowNumber);
-        log.info("Set row number {} at row index {}, column index {}",
-                 currentRowNumber, row.getRowNum(), lineColumnIndex);
-
-        // Increment counter
-        currentRowNumber++;
+        cell.setCellValue(rowNumber);
+        log.trace("Set row number {} at sheet '{}', row {}, col {}", rowNumber, sheetName, row.getRowNum(), colIndex);
     }
 }

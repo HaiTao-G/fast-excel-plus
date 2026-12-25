@@ -3,7 +3,9 @@ package io.gitee.util;
 import lombok.extern.slf4j.Slf4j;
 
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.LongAdder;
 import java.util.function.Function;
 
 /**
@@ -24,7 +26,7 @@ public class ClassMetadataCache {
 	 * Key: Cache type name (e.g., "DynamicHeader", "ListExpand")
 	 * Value: Map of Class -> Metadata
 	 */
-	private static final Map<String, Map<Class<?>, Object>> CACHE_REGISTRY = new ConcurrentHashMap<>();
+	private static final Map<String, Map<Class<?>, Optional<Object>>> CACHE_REGISTRY = new ConcurrentHashMap<>();
 
 	/**
 	 * Cache statistics
@@ -42,29 +44,22 @@ public class ClassMetadataCache {
 	 */
 	@SuppressWarnings("unchecked")
 	public static <T> T getOrCompute(String cacheType, Class<?> clazz, Function<Class<?>, T> computer) {
-		// Get or create cache for this type
-		Map<Class<?>, Object> cache = CACHE_REGISTRY.computeIfAbsent(cacheType, k -> new ConcurrentHashMap<>());
-
-		// Get or create stats
+		Map<Class<?>, Optional<Object>> cache = CACHE_REGISTRY.computeIfAbsent(cacheType, k -> new ConcurrentHashMap<>());
 		CacheStats stats = STATS_REGISTRY.computeIfAbsent(cacheType, k -> new CacheStats());
 
-		// Try to get from cache
-		Object cached = cache.get(clazz);
+		Optional<Object> cached = cache.get(clazz);
 		if (cached != null) {
 			stats.recordHit();
 			log.trace("Cache hit for {}: {}", cacheType, clazz.getName());
-			return (T) cached;
+			return (T) cached.orElse(null);
 		}
 
-		// Cache miss - compute metadata
-		stats.recordMiss();
-		log.debug("Cache miss for {}: {}, computing metadata...", cacheType, clazz.getName());
-
-		T metadata = computer.apply(clazz);
-		cache.put(clazz, metadata);
-
-		log.debug("Cached metadata for {}: {} (cache size: {})", cacheType, clazz.getName(), cache.size());
-		return metadata;
+		Optional<Object> computed = cache.computeIfAbsent(clazz, c -> {
+			stats.recordMiss();
+			log.debug("Cache miss for {}: {}, computing metadata...", cacheType, c.getName());
+			return Optional.ofNullable(computer.apply(c));
+		});
+		return (T) computed.orElse(null);
 	}
 
 	/**
@@ -73,7 +68,7 @@ public class ClassMetadataCache {
 	 * @param cacheType Cache type to clear
 	 */
 	public static void clear(String cacheType) {
-		Map<Class<?>, Object> cache = CACHE_REGISTRY.get(cacheType);
+		Map<Class<?>, Optional<Object>> cache = CACHE_REGISTRY.get(cacheType);
 		if (cache != null) {
 			int size = cache.size();
 			cache.clear();
@@ -108,7 +103,7 @@ public class ClassMetadataCache {
 	 * @return Number of cached entries
 	 */
 	public static int getCacheSize(String cacheType) {
-		Map<Class<?>, Object> cache = CACHE_REGISTRY.get(cacheType);
+		Map<Class<?>, Optional<Object>> cache = CACHE_REGISTRY.get(cacheType);
 		return cache != null ? cache.size() : 0;
 	}
 
@@ -119,9 +114,9 @@ public class ClassMetadataCache {
 		log.info("=== Cache Statistics ===");
 		STATS_REGISTRY.forEach((type, stats) -> {
 			int size = getCacheSize(type);
-			double hitRate = stats.getHitRate();
-			log.info("{}: size={}, hits={}, misses={}, hit_rate={:.2f}%", type, size, stats.hits, stats.misses,
-					hitRate * 100);
+			String hitRate = String.format("%.2f", stats.getHitRate() * 100);
+			log.info("{}: size={}, hits={}, misses={}, hit_rate={}%", type, size, stats.getHits(), stats.getMisses(),
+					hitRate);
 		});
 	}
 
@@ -130,29 +125,30 @@ public class ClassMetadataCache {
 	 */
 	public static class CacheStats {
 
-		private long hits = 0;
+		private final LongAdder hits = new LongAdder();
 
-		private long misses = 0;
+		private final LongAdder misses = new LongAdder();
 
 		void recordHit() {
-			hits++;
+			hits.increment();
 		}
 
 		void recordMiss() {
-			misses++;
+			misses.increment();
 		}
 
 		public long getHits() {
-			return hits;
+			return hits.sum();
 		}
 
 		public long getMisses() {
-			return misses;
+			return misses.sum();
 		}
 
 		public double getHitRate() {
-			long total = hits + misses;
-			return total == 0 ? 0.0 : (double) hits / total;
+			long h = hits.sum();
+			long total = h + misses.sum();
+			return total == 0 ? 0.0 : (double) h / total;
 		}
 
 	}

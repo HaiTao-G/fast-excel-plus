@@ -19,6 +19,8 @@ import io.gitee.handle.*;
 import io.gitee.head.HeadGenerator;
 import io.gitee.head.HeadMeta;
 import io.gitee.head.I18nHeaderCellWriteHandler;
+import io.gitee.mapping.ExcelMappingContext;
+import io.gitee.mapping.MappingConverterRegistrar;
 import io.gitee.util.DynamicHeaderProcessor;
 import io.gitee.util.FlattenFieldProcessor;
 import io.gitee.util.ListEntityExpander;
@@ -89,32 +91,41 @@ public class ExcelExportEngine implements ApplicationContextAware {
         Objects.requireNonNull(config, "ExportConfig must not be null");
         Objects.requireNonNull(outputStream, "OutputStream must not be null");
 
-        ExcelWriter writer = buildWriter(config, outputStream);
+        ExcelMappingContext.pushScope(config.getMappings());
         try {
-            for (SheetConfig sheetConfig : config.getSheets()) {
-                List<?> data = sheetConfig.getData() != null ? sheetConfig.getData() : Collections.emptyList();
-                Class<?> dataClass = sheetConfig.getDataClass();
-                boolean hasData = !data.isEmpty();
+            ExcelWriter writer = buildWriter(config, outputStream);
+            try {
+                for (SheetConfig sheetConfig : config.getSheets()) {
+                    List<?> data = sheetConfig.getData() != null ? sheetConfig.getData() : Collections.emptyList();
+                    Class<?> dataClass = sheetConfig.getDataClass();
+                    boolean hasData = !data.isEmpty();
 
-                if (hasData && dataClass != null && hasEnabledDynamicHeaders(dataClass)) {
-                    writeDynamicHeaders(writer, sheetConfig, config);
-                } else if (hasData && dataClass != null && hasAnnotationOnFields(dataClass, FlattenList.class)) {
-                    writeFlattenList(writer, sheetConfig, config);
-                } else if (hasData && dataClass != null && hasAnnotationOnFields(dataClass, FlattenProperty.class)) {
-                    writeFlattenProperty(writer, sheetConfig, config);
-                } else if (hasData && dataClass != null && hasEnabledRelatedSheet(dataClass)) {
-                    writeRelatedSheet(writer, sheetConfig, config);
-                } else {
-                    WriteSheet sheet = buildSheet(sheetConfig, config);
-                    if (config.isFill()) {
-                        writer.fill(data, sheet);
+                    if (hasData && dataClass != null && hasEnabledDynamicHeaders(dataClass)) {
+                        writeDynamicHeaders(writer, sheetConfig, config);
+                    } else if (hasData && dataClass != null && hasAnnotationOnFields(dataClass, FlattenList.class)) {
+                        writeFlattenList(writer, sheetConfig, config);
+                    } else if (hasData && dataClass != null && hasAnnotationOnFields(dataClass, FlattenProperty.class)) {
+                        writeFlattenProperty(writer, sheetConfig, config);
+                    } else if (hasData && dataClass != null && hasEnabledRelatedSheet(dataClass)) {
+                        writeRelatedSheet(writer, sheetConfig, config);
                     } else {
-                        writer.write(data, sheet);
+                        WriteSheet sheet = buildSheet(sheetConfig, config);
+                        if (config.isFill()) {
+                            writer.fill(data, sheet);
+                        } else {
+                            writer.write(data, sheet);
+                        }
                     }
                 }
+            } catch (cn.idev.excel.exception.ExcelWriteDataConvertException e) {
+                Throwable cause = e.getCause() != null ? e.getCause() : e;
+                throw new io.gitee.kit.ExcelException(
+                        cause.getMessage() != null ? cause.getMessage() : e.getMessage(), cause);
+            } finally {
+                writer.finish();
             }
         } finally {
-            writer.finish();
+            ExcelMappingContext.popScope();
         }
     }
 
@@ -225,30 +236,40 @@ public class ExcelExportEngine implements ApplicationContextAware {
 
         String resolvedTemplatePath = StringUtils.hasText(config.getTemplatePath())
                 ? config.getTemplatePath() : this.templatePath;
+        InputStream templateStream = null;
         if (StringUtils.hasText(config.getTemplate())) {
             String path = resolveTemplateClasspath(resolvedTemplatePath, config.getTemplate());
             try {
-                InputStream inputStream;
                 if (applicationContext != null) {
-                    inputStream = new org.springframework.core.io.ClassPathResource(path).getInputStream();
+                    templateStream = new org.springframework.core.io.ClassPathResource(path).getInputStream();
                 } else {
-                    inputStream = Thread.currentThread().getContextClassLoader().getResourceAsStream(path);
+                    templateStream = Thread.currentThread().getContextClassLoader().getResourceAsStream(path);
                 }
-                if (inputStream == null) {
+                if (templateStream == null) {
                     throw new io.gitee.kit.ExcelException("Template not found on classpath: " + path);
                 }
-                builder.withTemplate(inputStream);
+                builder.withTemplate(templateStream);
             } catch (IOException e) {
-                throw new io.gitee.kit.ExcelException("Failed to load template [" + path + "]: " + e.getMessage());
+                throw new io.gitee.kit.ExcelException("Failed to load template [" + path + "]: " + e.getMessage(), e);
             }
         }
 
-        if (config.getWriterBuilderCustomizer() != null) {
-            builder = config.getWriterBuilderCustomizer().apply(builder);
-        } else {
-            builder = enhancer.enhanceExcel(builder, config, resolvedTemplatePath);
+        try {
+            if (config.getWriterBuilderCustomizer() != null) {
+                builder = config.getWriterBuilderCustomizer().apply(builder);
+            } else {
+                builder = enhancer.enhanceExcel(builder, config, resolvedTemplatePath);
+            }
+            return builder.build();
+        } catch (RuntimeException e) {
+            if (templateStream != null) {
+                try {
+                    templateStream.close();
+                } catch (IOException ignored) {
+                }
+            }
+            throw e;
         }
-        return builder.build();
     }
 
     private String resolveTemplateClasspath(String basePath, String templateName) {
@@ -264,10 +285,19 @@ public class ExcelExportEngine implements ApplicationContextAware {
         String sheetName = sheetConfig.getSheetName();
         String template = config.getTemplate();
         Class<?> dataClass = sheetConfig.getDataClass();
+        if (dataClass == null && sheetConfig.getData() != null && !sheetConfig.getData().isEmpty()) {
+            Object first = sheetConfig.getData().get(0);
+            if (first != null) {
+                dataClass = first.getClass();
+            }
+        }
 
         ExcelWriterSheetBuilder writerSheetBuilder = StringUtils.hasText(template)
                 ? FastExcel.writerSheet(sheetNo)
                 : FastExcel.writerSheet(sheetNo, sheetName);
+
+        // 按需在 Sheet 级别注册映射转换器（隔离全局 DefaultConverterLoader 缓存）
+        MappingConverterRegistrar.registerForWriteSheet(writerSheetBuilder, dataClass);
 
         // HeadGenerator
         Class<? extends HeadGenerator> headGenerateClass = null;
@@ -485,7 +515,11 @@ public class ExcelExportEngine implements ApplicationContextAware {
         public void afterWorkbookDispose(cn.idev.excel.write.metadata.holder.WriteWorkbookHolder workbookHolder) {
             if (sheet != null && mergeRegions != null && !mergeRegions.isEmpty()) {
                 for (ListEntityExpander.MergeRegion region : mergeRegions) {
-                    sheet.addMergedRegion(new CellRangeAddress(
+                    if (region.getFirstRow() == region.getLastRow()
+                            && region.getFirstColumn() == region.getLastColumn()) {
+                        continue;
+                    }
+                    sheet.addMergedRegionUnsafe(new CellRangeAddress(
                             region.getFirstRow(), region.getLastRow(),
                             region.getFirstColumn(), region.getLastColumn()));
                 }

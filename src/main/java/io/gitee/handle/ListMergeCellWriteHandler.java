@@ -1,9 +1,9 @@
 package io.gitee.handle;
 
-import io.gitee.util.ListEntityExpander;
 import cn.idev.excel.write.handler.SheetWriteHandler;
 import cn.idev.excel.write.metadata.holder.WriteSheetHolder;
 import cn.idev.excel.write.metadata.holder.WriteWorkbookHolder;
+import io.gitee.util.ListEntityExpander;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.util.CellRangeAddress;
@@ -31,26 +31,21 @@ public class ListMergeCellWriteHandler implements SheetWriteHandler {
     @Override
     public void afterSheetCreate(WriteWorkbookHolder writeWorkbookHolder, WriteSheetHolder writeSheetHolder) {
         Sheet sheet = writeSheetHolder.getSheet();
-
-        if (mergeRegions == null || mergeRegions.isEmpty()) {
+        if (sheet == null || mergeRegions == null || mergeRegions.isEmpty()) {
             return;
         }
 
-        log.info("Merging {} regions", mergeRegions.size());
-
         for (ListEntityExpander.MergeRegion region : mergeRegions) {
+            if (region.getFirstRow() == region.getLastRow()
+                    && region.getFirstColumn() == region.getLastColumn()) {
+                continue;
+            }
             try {
-                CellRangeAddress cellRangeAddress = new CellRangeAddress(
+                sheet.addMergedRegionUnsafe(new CellRangeAddress(
                         region.getFirstRow(),
                         region.getLastRow(),
                         region.getFirstColumn(),
-                        region.getLastColumn()
-                );
-                sheet.addMergedRegion(cellRangeAddress);
-
-                log.debug("Merged region: ({},{}) to ({},{})",
-                        region.getFirstRow(), region.getFirstColumn(),
-                        region.getLastRow(), region.getLastColumn());
+                        region.getLastColumn()));
             } catch (Exception e) {
                 log.error("Failed to merge region: {}", region, e);
             }

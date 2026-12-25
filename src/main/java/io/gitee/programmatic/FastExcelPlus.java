@@ -282,6 +282,24 @@ public final class FastExcelPlus {
             return this;
         }
 
+        /**
+         * 添加运行时动态键值映射表（配合 @ExcelMap(key = "...") 使用）
+         */
+        public FastExcelPlusBuilder mapping(String key, Map<?, String> mapping) {
+            config.addMapping(key, mapping);
+            return this;
+        }
+
+        /**
+         * 批量添加运行时动态键值映射表
+         */
+        public FastExcelPlusBuilder mappings(Map<String, Map<?, String>> mappings) {
+            if (mappings != null) {
+                mappings.forEach(config::addMapping);
+            }
+            return this;
+        }
+
         public FastExcelPlusBuilder progressListener(ExportProgressListener listener) {
             config.setProgressListener(listener);
             return this;
@@ -516,6 +534,24 @@ public final class FastExcelPlus {
 
         public FastExcelImportBuilder<T> converter(Converter<?>... converters) {
             config.getConverters().addAll(Arrays.asList(converters));
+            return this;
+        }
+
+        /**
+         * 添加运行时动态键值映射表（配合 @ExcelMap(key = "...") 使用）
+         */
+        public FastExcelImportBuilder<T> mapping(String key, Map<?, String> mapping) {
+            config.addMapping(key, mapping);
+            return this;
+        }
+
+        /**
+         * 批量添加运行时动态键值映射表
+         */
+        public FastExcelImportBuilder<T> mappings(Map<String, Map<?, String>> mappings) {
+            if (mappings != null) {
+                mappings.forEach(config::addMapping);
+            }
             return this;
         }
 

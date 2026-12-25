@@ -1,24 +1,29 @@
 package io.gitee.handle;
 
-import io.gitee.annotation.ExcelWatermark;
 import cn.idev.excel.write.handler.WorkbookWriteHandler;
 import cn.idev.excel.write.metadata.holder.WriteWorkbookHolder;
+import io.gitee.annotation.ExcelWatermark;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.poi.ss.usermodel.*;
+import org.apache.poi.xssf.streaming.SXSSFWorkbook;
 import org.apache.poi.xssf.usermodel.*;
 
 import javax.imageio.ImageIO;
-import java.awt.*;
 import java.awt.Color;
 import java.awt.Font;
+import java.awt.FontMetrics;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
 import java.awt.geom.AffineTransform;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 
 /**
  * Excel Watermark Write Handler
  * <p>
- * Adds watermark to Excel sheets
+ * Generates watermark PNG once per workbook and embeds it across all sheets.
  * </p>
  *
  * @author HaiTao_G
@@ -27,207 +32,164 @@ import java.io.ByteArrayOutputStream;
 @Slf4j
 public class ExcelWatermarkWriteHandler implements WorkbookWriteHandler {
 
-	private final ExcelWatermark watermark;
+    private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd");
+    private static final DateTimeFormatter TIME_FMT = DateTimeFormatter.ofPattern("HH:mm:ss");
+    private static final DateTimeFormatter DATETIME_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
-	public ExcelWatermarkWriteHandler(ExcelWatermark watermark) {
-		this.watermark = watermark;
-	}
+    private final ExcelWatermark watermark;
 
-	@Override
-	public void afterWorkbookDispose(WriteWorkbookHolder writeWorkbookHolder) {
-		if (!watermark.enabled()) {
-			return;
-		}
+    public ExcelWatermarkWriteHandler(ExcelWatermark watermark) {
+        this.watermark = watermark;
+    }
 
-		try {
-			Workbook workbook = writeWorkbookHolder.getWorkbook();
+    @Override
+    public void afterWorkbookDispose(WriteWorkbookHolder writeWorkbookHolder) {
+        if (watermark == null || !watermark.enabled() || watermark.text() == null || watermark.text().isEmpty()) {
+            return;
+        }
 
-			// Add watermark to all sheets
-			for (int i = 0; i < workbook.getNumberOfSheets(); i++) {
-				Sheet sheet = workbook.getSheetAt(i);
-				if (sheet instanceof XSSFSheet) {
-					addWatermarkToSheet((XSSFSheet) sheet);
-				}
-			}
+        try {
+            Workbook workbook = writeWorkbookHolder.getWorkbook();
+            XSSFWorkbook xssfWorkbook;
+            if (workbook instanceof XSSFWorkbook) {
+                xssfWorkbook = (XSSFWorkbook) workbook;
+            } else if (workbook instanceof SXSSFWorkbook) {
+                xssfWorkbook = ((SXSSFWorkbook) workbook).getXSSFWorkbook();
+            } else {
+                log.warn("Watermark only supported for XLSX format, current type: {}",
+                        workbook.getClass().getSimpleName());
+                return;
+            }
 
-			log.info("Successfully added watermark to Excel: {}", watermark.text());
-		} catch (Exception e) {
-			log.error("Failed to add watermark to Excel", e);
-		}
-	}
+            // 整个工作簿仅渲染并嵌入一次 PNG，避免多 Sheet 重复存储
+            BufferedImage watermarkImage = createWatermarkImage();
+            ByteArrayOutputStream baos = new ByteArrayOutputStream();
+            ImageIO.write(watermarkImage, "PNG", baos);
+            int pictureIdx = xssfWorkbook.addPicture(baos.toByteArray(), Workbook.PICTURE_TYPE_PNG);
 
-	/**
-	 * Add watermark to sheet
-	 */
-	private void addWatermarkToSheet(XSSFSheet sheet) {
-		try {
-			// Create watermark image
-			BufferedImage watermarkImage = createWatermarkImage();
+            for (int i = 0; i < xssfWorkbook.getNumberOfSheets(); i++) {
+                XSSFSheet xssfSheet = xssfWorkbook.getSheetAt(i);
+                Sheet sourceSheet = workbook.getSheetAt(i);
+                addWatermarkToSheet(xssfSheet, sourceSheet, pictureIdx);
+            }
 
-			// Convert image to byte array
-			ByteArrayOutputStream baos = new ByteArrayOutputStream();
-			ImageIO.write(watermarkImage, "PNG", baos);
-			byte[] imageBytes = baos.toByteArray();
+            log.info("Successfully added watermark to Excel: {}", watermark.text());
+        } catch (Exception e) {
+            log.error("Failed to add watermark to Excel", e);
+        }
+    }
 
-			// Add image to workbook
-			XSSFWorkbook workbook = sheet.getWorkbook();
-			int pictureIdx = workbook.addPicture(imageBytes, Workbook.PICTURE_TYPE_PNG);
+    private void addWatermarkToSheet(XSSFSheet sheet, Sheet sourceSheet, int pictureIdx) {
+        XSSFDrawing drawing = sheet.getDrawingPatriarch();
+        if (drawing == null) {
+            drawing = sheet.createDrawingPatriarch();
+        }
 
-			// Get or create drawing patriarch
-			XSSFDrawing drawing = sheet.getDrawingPatriarch();
-			if (drawing == null) {
-				drawing = sheet.createDrawingPatriarch();
-			}
+        int lastRowNum = sourceSheet != null ? sourceSheet.getLastRowNum() : sheet.getLastRowNum();
+        int lastColNum = 0;
+        Sheet scanSheet = sourceSheet != null ? sourceSheet : sheet;
+        for (int i = 0; i <= lastRowNum; i++) {
+            Row row = scanSheet.getRow(i);
+            if (row != null && row.getLastCellNum() > lastColNum) {
+                lastColNum = row.getLastCellNum();
+            }
+        }
 
-			// Calculate sheet dimensions
-			int lastRowNum = sheet.getLastRowNum();
-			int lastColNum = 0;
-			for (int i = 0; i <= lastRowNum; i++) {
-				Row row = sheet.getRow(i);
-				if (row != null && row.getLastCellNum() > lastColNum) {
-					lastColNum = row.getLastCellNum();
-				}
-			}
+        int startRow = Math.max(0, watermark.startRow());
+        int startCol = Math.max(0, watermark.startColumn());
+        int endRow = Math.max(lastRowNum, startRow + 50);
+        int endCol = Math.max(lastColNum, startCol + 20);
 
-			// Ensure minimum coverage
-			lastRowNum = Math.max(lastRowNum, 50);
-			lastColNum = Math.max(lastColNum, 20);
+        // XSSFClientAnchor(dx1, dy1, dx2, dy2, col1, row1, col2, row2)
+        XSSFClientAnchor anchor = new XSSFClientAnchor(0, 0, 0, 0, startCol, startRow, endCol, endRow);
+        anchor.setAnchorType(ClientAnchor.AnchorType.DONT_MOVE_AND_RESIZE);
+        drawing.createPicture(anchor, pictureIdx);
+    }
 
-			// Create anchor - spread watermark across the entire visible area
-			// The anchor uses (dx1, dy1, col1, row1, dx2, dy2, col2, row2)
-			// dx and dy are offsets within the cell (0-1023 for columns, 0-255 for rows in EMUs)
-			XSSFClientAnchor anchor = new XSSFClientAnchor(
-				0, 0,  // top-left offset
-				0, 0,  // top-left cell
-				0, 0,  // bottom-right offset
-				lastColNum, lastRowNum  // bottom-right cell
-			);
+    private BufferedImage createWatermarkImage() {
+        Color color = parseColor(watermark.color());
+        double clampedOpacity = Math.max(0.0, Math.min(1.0, watermark.opacity()));
+        Color watermarkColor = new Color(color.getRed(), color.getGreen(), color.getBlue(),
+                (int) Math.round(clampedOpacity * 255));
 
-			// Don't move or resize with cells
-			anchor.setAnchorType(ClientAnchor.AnchorType.DONT_MOVE_DO_RESIZE);
+        int fontSize = Math.max(8, watermark.fontSize());
+        Font font = new Font(watermark.fontName(), Font.BOLD, fontSize);
+        String text = processWatermarkText(watermark.text());
 
-			// Create picture
-			XSSFPicture picture = drawing.createPicture(anchor, pictureIdx);
+        int textWidth;
+        int textHeight;
+        BufferedImage tempImage = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D tempG2d = tempImage.createGraphics();
+        try {
+            tempG2d.setFont(font);
+            FontMetrics fm = tempG2d.getFontMetrics();
+            textWidth = Math.max(1, fm.stringWidth(text));
+            textHeight = Math.max(1, fm.getHeight());
+        } finally {
+            tempG2d.dispose();
+        }
 
-			log.debug("Added watermark to sheet: {}", sheet.getSheetName());
-		} catch (Exception e) {
-			log.error("Failed to add watermark to sheet: {}", sheet.getSheetName(), e);
-		}
-	}
+        double radians = Math.toRadians(watermark.rotation());
+        int cellWidth = (int) Math.abs(textWidth * Math.cos(radians))
+                + (int) Math.abs(textHeight * Math.sin(radians)) + 100;
+        int cellHeight = (int) Math.abs(textWidth * Math.sin(radians))
+                + (int) Math.abs(textHeight * Math.cos(radians)) + 100;
 
-	/**
-	 * Create watermark image
-	 */
-	private BufferedImage createWatermarkImage() {
-		// Parse color
-		Color color = parseColor(watermark.color());
-		Color watermarkColor = new Color(
-			color.getRed(),
-			color.getGreen(),
-			color.getBlue(),
-			(int) (watermark.opacity() * 255)
-		);
+        int hSpacing = Math.max(0, watermark.horizontalSpacing());
+        int vSpacing = Math.max(0, watermark.verticalSpacing());
+        BufferedImage image = new BufferedImage(
+                Math.max(1, cellWidth * 3 + hSpacing * 2),
+                Math.max(1, cellHeight * 3 + vSpacing * 2),
+                BufferedImage.TYPE_INT_ARGB);
 
-		// Create font
-		Font font = new Font(watermark.fontName(), Font.BOLD, watermark.fontSize());
+        Graphics2D g2d = image.createGraphics();
+        try {
+            g2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g2d.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+            g2d.setFont(font);
+            g2d.setColor(watermarkColor);
+            FontMetrics metrics = g2d.getFontMetrics();
 
-		// Calculate image size
-		BufferedImage tempImage = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB);
-		Graphics2D tempG2d = tempImage.createGraphics();
-		tempG2d.setFont(font);
-		FontMetrics fm = tempG2d.getFontMetrics();
-		int textWidth = fm.stringWidth(processWatermarkText(watermark.text()));
-		int textHeight = fm.getHeight();
-		tempG2d.dispose();
+            for (int row = 0; row < 3; row++) {
+                for (int col = 0; col < 3; col++) {
+                    int x = col * (cellWidth + hSpacing) + cellWidth / 2;
+                    int y = row * (cellHeight + vSpacing) + cellHeight / 2;
+                    AffineTransform original = g2d.getTransform();
+                    g2d.rotate(radians, x, y);
+                    g2d.drawString(text, x - metrics.stringWidth(text) / 2, y + metrics.getAscent() / 2);
+                    g2d.setTransform(original);
+                }
+            }
+        } finally {
+            g2d.dispose();
+        }
+        return image;
+    }
 
-		// Calculate rotated image size
-		double radians = Math.toRadians(watermark.rotation());
-		int imageWidth = (int) Math.abs(textWidth * Math.cos(radians)) + (int) Math.abs(textHeight * Math.sin(radians)) + 100;
-		int imageHeight = (int) Math.abs(textWidth * Math.sin(radians)) + (int) Math.abs(textHeight * Math.cos(radians)) + 100;
+    private String processWatermarkText(String text) {
+        LocalDateTime now = LocalDateTime.now();
+        return text.replace("${date}", now.format(DATE_FMT))
+                .replace("${time}", now.format(TIME_FMT))
+                .replace("${datetime}", now.format(DATETIME_FMT))
+                .replace("${user.name}", System.getProperty("user.name", "User"));
+    }
 
-		// Create image
-		BufferedImage image = new BufferedImage(
-			imageWidth * 3 + watermark.horizontalSpacing() * 2,
-			imageHeight * 3 + watermark.verticalSpacing() * 2,
-			BufferedImage.TYPE_INT_ARGB
-		);
-
-		Graphics2D g2d = image.createGraphics();
-
-		// Set rendering hints for better quality
-		g2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-		g2d.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
-
-		// Set font and color
-		g2d.setFont(font);
-		g2d.setColor(watermarkColor);
-
-		// Draw watermark text in a grid pattern
-		String text = processWatermarkText(watermark.text());
-		for (int row = 0; row < 3; row++) {
-			for (int col = 0; col < 3; col++) {
-				int x = col * (imageWidth + watermark.horizontalSpacing()) + imageWidth / 2;
-				int y = row * (imageHeight + watermark.verticalSpacing()) + imageHeight / 2;
-
-				// Save original transform
-				AffineTransform originalTransform = g2d.getTransform();
-
-				// Rotate around the center point
-				g2d.rotate(radians, x, y);
-
-				// Draw text centered
-				FontMetrics metrics = g2d.getFontMetrics();
-				int textX = x - metrics.stringWidth(text) / 2;
-				int textY = y + metrics.getAscent() / 2;
-
-				g2d.drawString(text, textX, textY);
-
-				// Restore original transform
-				g2d.setTransform(originalTransform);
-			}
-		}
-
-		g2d.dispose();
-
-		return image;
-	}
-
-	/**
-	 * Process watermark text with placeholders
-	 */
-	private String processWatermarkText(String text) {
-		String processed = text;
-
-		// Replace date/time placeholders
-		java.time.LocalDateTime now = java.time.LocalDateTime.now();
-		java.time.format.DateTimeFormatter dateFormatter = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd");
-		java.time.format.DateTimeFormatter timeFormatter = java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss");
-		java.time.format.DateTimeFormatter datetimeFormatter = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
-
-		processed = processed.replace("${date}", now.format(dateFormatter));
-		processed = processed.replace("${time}", now.format(timeFormatter));
-		processed = processed.replace("${datetime}", now.format(datetimeFormatter));
-
-		// Note: ${user.name} would need to be resolved by Spring's SpEL evaluator in actual usage
-		// For now, we'll use a placeholder
-		processed = processed.replace("${user.name}", System.getProperty("user.name", "User"));
-
-		return processed;
-	}
-
-	/**
-	 * Parse color from hex string
-	 */
-	private Color parseColor(String hexColor) {
-		try {
-			String hex = hexColor.startsWith("#") ? hexColor.substring(1) : hexColor;
-			int r = Integer.parseInt(hex.substring(0, 2), 16);
-			int g = Integer.parseInt(hex.substring(2, 4), 16);
-			int b = Integer.parseInt(hex.substring(4, 6), 16);
-			return new Color(r, g, b);
-		} catch (Exception e) {
-			log.warn("Invalid color format: {}, using default gray", hexColor);
-			return Color.LIGHT_GRAY;
-		}
-	}
+    private Color parseColor(String hexColor) {
+        if (hexColor == null) {
+            return Color.LIGHT_GRAY;
+        }
+        try {
+            String hex = hexColor.startsWith("#") ? hexColor.substring(1) : hexColor;
+            if (hex.length() != 6) {
+                return Color.LIGHT_GRAY;
+            }
+            return new Color(
+                    Integer.parseInt(hex.substring(0, 2), 16),
+                    Integer.parseInt(hex.substring(2, 4), 16),
+                    Integer.parseInt(hex.substring(4, 6), 16));
+        } catch (Exception e) {
+            log.warn("Invalid color format: {}, using default gray", hexColor);
+            return Color.LIGHT_GRAY;
+        }
+    }
 }

@@ -1,10 +1,14 @@
 package io.gitee.config;
 
 import io.gitee.convert.DictConverter;
+import io.gitee.mapping.ExcelMappingContext;
 import io.gitee.service.DictService;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.BeansException;
 import org.springframework.beans.factory.InitializingBean;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationContext;
+import org.springframework.context.ApplicationContextAware;
 import org.springframework.context.annotation.Configuration;
 
 /**
@@ -18,10 +22,15 @@ import org.springframework.context.annotation.Configuration;
  */
 @Slf4j
 @Configuration
-public class DictServiceConfiguration implements InitializingBean {
+public class DictServiceConfiguration implements InitializingBean, ApplicationContextAware {
 
     @Autowired(required = false)
     private DictService dictService;
+
+    @Override
+    public void setApplicationContext(ApplicationContext applicationContext) throws BeansException {
+        ExcelMappingContext.setApplicationContext(applicationContext);
+    }
 
     @Override
     public void afterPropertiesSet() {

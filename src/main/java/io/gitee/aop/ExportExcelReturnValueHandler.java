@@ -3,6 +3,7 @@ package io.gitee.aop;
 import io.gitee.annotation.ExportExcel;
 import io.gitee.annotation.ExportProgress;
 import io.gitee.handle.SheetWriteHandler;
+import io.gitee.mapping.ExcelMappingContext;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.MethodParameter;
@@ -70,7 +71,11 @@ public class ExportExcelReturnValueHandler implements HandlerMethodReturnValueHa
             requestAttributes.setAttribute(EXPORT_PROGRESS_KEY, exportProgress, RequestAttributes.SCOPE_REQUEST);
         }
 
-        sheetWriteHandlerList.stream().filter(handler -> handler.support(o)).findFirst()
-                .ifPresent(handler -> handler.export(o, response, responseExcel));
+        try {
+            sheetWriteHandlerList.stream().filter(handler -> handler.support(o)).findFirst()
+                    .ifPresent(handler -> handler.export(o, response, responseExcel));
+        } finally {
+            ExcelMappingContext.clear();
+        }
     }
 }

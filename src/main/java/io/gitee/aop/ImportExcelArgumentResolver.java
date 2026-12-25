@@ -4,6 +4,7 @@ import io.gitee.annotation.ImportExcel;
 import io.gitee.annotation.ImportProgress;
 import io.gitee.kit.ServletBridge;
 import io.gitee.listener.ImportProgressListener;
+import io.gitee.mapping.ExcelMappingContext;
 import io.gitee.programmatic.ExcelImportEngine;
 import io.gitee.programmatic.FastExcelPlus;
 import io.gitee.programmatic.ImportConfig;
@@ -98,7 +99,12 @@ public class ImportExcelArgumentResolver implements HandlerMethodArgumentResolve
 
         ExcelImportEngine engine = excelImportEngine != null
                 ? excelImportEngine : FastExcelPlus.getDefaultImportEngine();
-        ImportResult<?> result = engine.importExcel(inputStream, config);
+        ImportResult<?> result;
+        try {
+            result = engine.importExcel(inputStream, config);
+        } finally {
+            ExcelMappingContext.clear();
+        }
 
         // 校验失败的数据处理 交给 BindingResult
         WebDataBinder dataBinder = webDataBinderFactory.createBinder(webRequest, result.getErrors(), "excel");

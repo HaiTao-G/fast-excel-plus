@@ -1,9 +1,10 @@
 package io.gitee.handle;
 
-import io.gitee.annotation.ExcelSheetStyle;
 import cn.idev.excel.write.handler.SheetWriteHandler;
 import cn.idev.excel.write.metadata.holder.WriteSheetHolder;
 import cn.idev.excel.write.metadata.holder.WriteWorkbookHolder;
+import io.gitee.annotation.ExcelSheetStyle;
+import io.gitee.util.ExcelColumnIndexResolver;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.util.CellRangeAddress;
@@ -11,7 +12,8 @@ import org.apache.poi.ss.util.CellRangeAddress;
 /**
  * Excel Sheet Style Write Handler
  * <p>
- * Applies sheet-level styles based on @ExcelSheetStyle annotation
+ * Applies sheet-level styles (freeze pane, auto-filter, column width, zoom, grid lines)
+ * per sheet based on {@link ExcelSheetStyle}.
  * </p>
  *
  * @author HaiTao_G
@@ -20,122 +22,71 @@ import org.apache.poi.ss.util.CellRangeAddress;
 @Slf4j
 public class ExcelSheetStyleWriteHandler implements SheetWriteHandler {
 
-	private Class<?> dataClass;
+    private final Class<?> defaultDataClass;
 
-	private ExcelSheetStyle styleAnnotation;
+    public ExcelSheetStyleWriteHandler() {
+        this(null);
+    }
 
-	/**
-	 * Default constructor (for reflection instantiation)
-	 */
-	public ExcelSheetStyleWriteHandler() {
-		this.dataClass = null;
-	}
+    public ExcelSheetStyleWriteHandler(Class<?> dataClass) {
+        this.defaultDataClass = dataClass;
+    }
 
-	public ExcelSheetStyleWriteHandler(Class<?> dataClass) {
-		this.dataClass = dataClass;
-		initStyleAnnotation();
-	}
+    @Override
+    public void afterSheetCreate(WriteWorkbookHolder writeWorkbookHolder, WriteSheetHolder writeSheetHolder) {
+        Class<?> clazz = writeSheetHolder.getClazz() != null ? writeSheetHolder.getClazz() : defaultDataClass;
+        ExcelSheetStyle styleAnnotation = findStyleAnnotation(clazz);
+        if (styleAnnotation == null) {
+            return;
+        }
+        applySheetStyles(writeSheetHolder.getSheet(), clazz, styleAnnotation);
+    }
 
-	/**
-	 * Initialize style annotation
-	 */
-	private void initStyleAnnotation() {
-		if (dataClass != null) {
-			for (Class<?> current = dataClass; current != null && current != Object.class; current = current.getSuperclass()) {
-				styleAnnotation = current.getAnnotation(ExcelSheetStyle.class);
-				if (styleAnnotation != null) {
-					log.debug("Found @ExcelSheetStyle annotation on class: {}", current.getName());
-					break;
-				}
-			}
-		}
-	}
+    private ExcelSheetStyle findStyleAnnotation(Class<?> clazz) {
+        for (Class<?> current = clazz; current != null && current != Object.class; current = current.getSuperclass()) {
+            ExcelSheetStyle ann = current.getAnnotation(ExcelSheetStyle.class);
+            if (ann != null) {
+                return ann;
+            }
+        }
+        return null;
+    }
 
-	@Override
-	public void beforeSheetCreate(WriteWorkbookHolder writeWorkbookHolder, WriteSheetHolder writeSheetHolder) {
-		// Initialize from data class if not already initialized
-		if (dataClass == null && writeSheetHolder.getClazz() != null) {
-			this.dataClass = writeSheetHolder.getClazz();
-			initStyleAnnotation();
-			log.info("Initialized ExcelSheetStyleWriteHandler with data class: {}", dataClass.getSimpleName());
-		}
-	}
+    private void applySheetStyles(Sheet sheet, Class<?> clazz, ExcelSheetStyle styleAnnotation) {
+        int freezeRow = Math.max(0, styleAnnotation.freezeRow());
+        int freezeColumn = Math.max(0, styleAnnotation.freezeColumn());
+        if (freezeRow > 0 || freezeColumn > 0) {
+            sheet.createFreezePane(freezeColumn, freezeRow, freezeColumn, freezeRow);
+        }
 
-	@Override
-	public void afterSheetCreate(WriteWorkbookHolder writeWorkbookHolder, WriteSheetHolder writeSheetHolder) {
-		// Try lazy initialization if not initialized in beforeSheetCreate
-		if (dataClass == null && writeSheetHolder.getClazz() != null) {
-			this.dataClass = writeSheetHolder.getClazz();
-			initStyleAnnotation();
-			log.info("Late initialization of ExcelSheetStyleWriteHandler with data class: {}",
-					dataClass.getSimpleName());
-		}
+        if (styleAnnotation.autoFilter()) {
+            int firstRow = Math.max(0, styleAnnotation.autoFilterStartRow());
+            int lastCol = resolveLastColumnIndex(clazz);
+            // 仅覆盖实际表头列，避免在 256 列上挂满多余筛选箭头
+            sheet.setAutoFilter(new CellRangeAddress(firstRow, firstRow, 0, lastCol));
+        }
 
-		if (styleAnnotation == null) {
-			log.debug("No @ExcelSheetStyle annotation found, skipping sheet style application");
-			return;
-		}
+        if (styleAnnotation.defaultColumnWidth() > 0) {
+            sheet.setDefaultColumnWidth(styleAnnotation.defaultColumnWidth());
+        }
 
-		Sheet sheet = writeSheetHolder.getSheet();
-		applySheetStyles(sheet);
-	}
+        if (styleAnnotation.zoomScale() >= 10 && styleAnnotation.zoomScale() <= 400) {
+            sheet.setZoom(styleAnnotation.zoomScale());
+        }
 
-	/**
-	 * Apply sheet styles
-	 */
-	private void applySheetStyles(Sheet sheet) {
-		// Apply freeze pane
-		if (styleAnnotation.freezeRow() > 0 || styleAnnotation.freezeColumn() > 0) {
-			applyFreezePane(sheet);
-		}
+        sheet.setDisplayGridlines(styleAnnotation.showGridLines());
+    }
 
-		// Apply auto-filter
-		if (styleAnnotation.autoFilter()) {
-			applyAutoFilter(sheet);
-		}
-
-		// Apply default column width
-		if (styleAnnotation.defaultColumnWidth() > 0) {
-			sheet.setDefaultColumnWidth(styleAnnotation.defaultColumnWidth());
-			log.debug("Set default column width: {}", styleAnnotation.defaultColumnWidth());
-		}
-
-		// Apply zoom scale
-		if (styleAnnotation.zoomScale() >= 10 && styleAnnotation.zoomScale() <= 400) {
-			sheet.setZoom(styleAnnotation.zoomScale());
-			log.debug("Set zoom scale: {}%", styleAnnotation.zoomScale());
-		}
-
-		// Apply grid lines visibility
-		sheet.setDisplayGridlines(styleAnnotation.showGridLines());
-	}
-
-	/**
-	 * Apply freeze pane
-	 */
-	private void applyFreezePane(Sheet sheet) {
-		int freezeRow = styleAnnotation.freezeRow();
-		int freezeColumn = styleAnnotation.freezeColumn();
-
-		// Create freeze pane
-		// Parameters: colSplit, rowSplit, leftmostColumn, topRow
-		sheet.createFreezePane(freezeColumn, freezeRow, freezeColumn, freezeRow);
-
-		log.info("Applied freeze pane: row={}, column={}", freezeRow, freezeColumn);
-	}
-
-	/**
-	 * Apply auto-filter
-	 * Note: Auto-filter will be applied with a default large range.
-	 * The actual range will be automatically adjusted by Excel when data is present.
-	 */
-	private void applyAutoFilter(Sheet sheet) {
-		int firstRow = styleAnnotation.autoFilterStartRow();
-		// Set auto-filter on a large range
-		// Excel will automatically adjust it based on actual data
-		CellRangeAddress filterRange = new CellRangeAddress(firstRow, 65535, 0, 255);
-		sheet.setAutoFilter(filterRange);
-		log.info("Applied auto-filter starting from row: {}", firstRow);
-	}
-
+    private int resolveLastColumnIndex(Class<?> clazz) {
+        if (clazz == null) {
+            return 0;
+        }
+        int maxCol = 0;
+        for (Integer idx : ExcelColumnIndexResolver.resolveFieldColumnIndexes(clazz).values()) {
+            if (idx != null && idx > maxCol) {
+                maxCol = idx;
+            }
+        }
+        return maxCol;
+    }
 }

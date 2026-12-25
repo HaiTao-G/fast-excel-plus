@@ -1,6 +1,5 @@
 package io.gitee.template;
 
-import io.gitee.constant.ExcelConstants;
 import cn.idev.excel.FastExcel;
 import cn.idev.excel.annotation.ExcelProperty;
 import cn.idev.excel.write.style.column.LongestMatchColumnWidthStyleStrategy;
@@ -59,7 +58,7 @@ public class ExcelTemplateGenerator {
 
 		FastExcel.write(outputFile, dataClass)
 			.registerWriteHandler(new LongestMatchColumnWidthStyleStrategy())
-			.sheet(sheetName != null ? sheetName : ExcelConstants.DEFAULT_SHEET_NAME)
+			.sheet(sheetName != null ? sheetName : "Sheet1")
 			.doWrite(sampleData);
 
 		log.info("Template generated: {} (class: {}, sample rows: {})", outputFile.getAbsolutePath(),
@@ -81,7 +80,7 @@ public class ExcelTemplateGenerator {
 
 		FastExcel.write(outputStream, dataClass)
 			.registerWriteHandler(new LongestMatchColumnWidthStyleStrategy())
-			.sheet(sheetName != null ? sheetName : ExcelConstants.DEFAULT_SHEET_NAME)
+			.sheet(sheetName != null ? sheetName : "Sheet1")
 			.doWrite(sampleData);
 
 		log.info("Template generated to stream (class: {}, sample rows: {})", dataClass.getSimpleName(), sampleRows);

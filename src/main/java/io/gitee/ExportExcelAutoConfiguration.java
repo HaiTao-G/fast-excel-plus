@@ -11,10 +11,12 @@ import org.springframework.beans.factory.InitializingBean;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.web.method.support.HandlerMethodArgumentResolver;
 import org.springframework.web.method.support.HandlerMethodReturnValueHandler;
@@ -25,102 +27,79 @@ import java.util.List;
 
 /**
  * 配置初始化
+ * <p>
+ * 核心引擎与字典配置在 Web 和非 Web Spring Boot 应用中均自动生效；
+ * Spring MVC 注解解析器与返回值处理器仅在 Servlet Web 环境下启用。
+ * </p>
  *
  * @author HaiTao_G
  * @version 1.0
  * @since 2021/3/29 16:03
  */
 @AutoConfiguration
-@ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 @Import({ExcelHandlerConfiguration.class, DictServiceConfiguration.class})
 @EnableConfigurationProperties(ExcelConfigProperties.class)
-public class ExportExcelAutoConfiguration implements InitializingBean, SmartInitializingSingleton {
+public class ExportExcelAutoConfiguration {
 
-    private final RequestMappingHandlerAdapter requestMappingHandlerAdapter;
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
+    @ConditionalOnClass(RequestMappingHandlerAdapter.class)
+    static class WebMvcConfiguration implements InitializingBean, SmartInitializingSingleton {
 
-    private final ExportExcelReturnValueHandler exportExcelReturnValueHandler;
+        private final RequestMappingHandlerAdapter requestMappingHandlerAdapter;
 
-    private final ObjectProvider<ImportExcelArgumentResolver> importExcelArgumentResolverProvider;
+        private final ExportExcelReturnValueHandler exportExcelReturnValueHandler;
 
-    public ExportExcelAutoConfiguration(RequestMappingHandlerAdapter requestMappingHandlerAdapter,
-                                        ExportExcelReturnValueHandler exportExcelReturnValueHandler,
-                                        ObjectProvider<ImportExcelArgumentResolver> importExcelArgumentResolverProvider) {
-        this.requestMappingHandlerAdapter = requestMappingHandlerAdapter;
-        this.exportExcelReturnValueHandler = exportExcelReturnValueHandler;
-        this.importExcelArgumentResolverProvider = importExcelArgumentResolverProvider;
-    }
+        private final ObjectProvider<ImportExcelArgumentResolver> importExcelArgumentResolverProvider;
 
-    /**
-     * SPEL 解析处理器
-     *
-     * @return NameProcessor excel名称解析器
-     */
-    @Bean
-    @ConditionalOnMissingBean
-    public NameProcessor nameProcessor() {
-        return new NameSpelExpressionProcessor();
-    }
-
-    /**
-     * Excel名称解析处理切面
-     *
-     * @param nameProcessor SPEL 解析处理器
-     * @return DynamicNameAspect
-     */
-    @Bean
-    @ConditionalOnMissingBean
-    public DynamicNameAspect dynamicNameAspect(NameProcessor nameProcessor) {
-        return new DynamicNameAspect(nameProcessor);
-    }
-
-    @Override
-    public void afterPropertiesSet() {
-        setReturnValueHandlers();
-    }
-
-    /**
-     * 追加 Excel返回值处理器 到 springmvc 中
-     */
-    public void setReturnValueHandlers() {
-        List<HandlerMethodReturnValueHandler> returnValueHandlers = requestMappingHandlerAdapter
-                .getReturnValueHandlers();
-
-        List<HandlerMethodReturnValueHandler> newHandlers = new ArrayList<>();
-        newHandlers.add(exportExcelReturnValueHandler);
-        assert returnValueHandlers != null;
-        newHandlers.addAll(returnValueHandlers);
-        requestMappingHandlerAdapter.setReturnValueHandlers(newHandlers);
-    }
-
-    /**
-     * 创建 ImportExcelArgumentResolver Bean
-     * 必须注册为Bean才能使ApplicationContextAware生效
-     */
-    @Bean
-    @ConditionalOnMissingBean
-    public ImportExcelArgumentResolver importExcelArgumentResolver() {
-        return new ImportExcelArgumentResolver();
-    }
-
-    /**
-     * 追加 Excel 请求处理器 到 springmvc 中
-     * 使用 SmartInitializingSingleton 确保所有单例bean都已完全初始化
-     */
-    @Override
-    public void afterSingletonsInstantiated() {
-        List<HandlerMethodArgumentResolver> argumentResolvers = requestMappingHandlerAdapter.getArgumentResolvers();
-        List<HandlerMethodArgumentResolver> resolverList = new ArrayList<>();
-        // 使用 ObjectProvider 获取Spring管理的bean实例，确保ApplicationContextAware生效
-        ImportExcelArgumentResolver resolver = importExcelArgumentResolverProvider.getIfAvailable();
-        if (resolver != null) {
-            resolverList.add(resolver);
-        } else {
-            // 如果bean不可用，使用新实例（兼容旧行为）
-            resolverList.add(new ImportExcelArgumentResolver());
+        WebMvcConfiguration(RequestMappingHandlerAdapter requestMappingHandlerAdapter,
+                            ExportExcelReturnValueHandler exportExcelReturnValueHandler,
+                            ObjectProvider<ImportExcelArgumentResolver> importExcelArgumentResolverProvider) {
+            this.requestMappingHandlerAdapter = requestMappingHandlerAdapter;
+            this.exportExcelReturnValueHandler = exportExcelReturnValueHandler;
+            this.importExcelArgumentResolverProvider = importExcelArgumentResolverProvider;
         }
-        assert argumentResolvers != null;
-        resolverList.addAll(argumentResolvers);
-        requestMappingHandlerAdapter.setArgumentResolvers(resolverList);
-    }
 
+        @Bean
+        @ConditionalOnMissingBean
+        public NameProcessor nameProcessor() {
+            return new NameSpelExpressionProcessor();
+        }
+
+        @Bean
+        @ConditionalOnMissingBean
+        public DynamicNameAspect dynamicNameAspect(NameProcessor nameProcessor) {
+            return new DynamicNameAspect(nameProcessor);
+        }
+
+        @Bean
+        @ConditionalOnMissingBean
+        public ImportExcelArgumentResolver importExcelArgumentResolver() {
+            return new ImportExcelArgumentResolver();
+        }
+
+        @Override
+        public void afterPropertiesSet() {
+            List<HandlerMethodReturnValueHandler> returnValueHandlers = requestMappingHandlerAdapter
+                    .getReturnValueHandlers();
+            List<HandlerMethodReturnValueHandler> newHandlers = new ArrayList<>();
+            newHandlers.add(exportExcelReturnValueHandler);
+            if (returnValueHandlers != null) {
+                newHandlers.addAll(returnValueHandlers);
+            }
+            requestMappingHandlerAdapter.setReturnValueHandlers(newHandlers);
+        }
+
+        @Override
+        public void afterSingletonsInstantiated() {
+            List<HandlerMethodArgumentResolver> argumentResolvers = requestMappingHandlerAdapter.getArgumentResolvers();
+            List<HandlerMethodArgumentResolver> resolverList = new ArrayList<>();
+            ImportExcelArgumentResolver resolver = importExcelArgumentResolverProvider.getIfAvailable();
+            resolverList.add(resolver != null ? resolver : new ImportExcelArgumentResolver());
+            if (argumentResolvers != null) {
+                resolverList.addAll(argumentResolvers);
+            }
+            requestMappingHandlerAdapter.setArgumentResolvers(resolverList);
+        }
+    }
 }

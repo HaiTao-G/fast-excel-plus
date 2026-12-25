@@ -1,5 +1,7 @@
 package io.gitee.annotation;
 
+import io.gitee.enums.UnmatchedStrategy;
+
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
@@ -56,5 +58,19 @@ public @interface ExcelDict {
      * @return 是否反向转换
      */
     boolean readConverterExp() default true;
+
+    /**
+     * 未匹配到字典项时的处理策略，默认保留原值
+     *
+     * @return 未匹配策略
+     */
+    UnmatchedStrategy onUnmatched() default UnmatchedStrategy.KEEP_ORIGINAL;
+
+    /**
+     * 当 {@link #onUnmatched()} 为 {@link UnmatchedStrategy#DEFAULT_VALUE} 时使用的默认值
+     *
+     * @return 默认值
+     */
+    String defaultValue() default "";
 }
 

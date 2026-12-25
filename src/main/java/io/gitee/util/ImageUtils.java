@@ -14,6 +14,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
+import java.net.InetAddress;
 import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -36,11 +37,12 @@ import java.util.UUID;
 public class ImageUtils {
 
 	private static final int MAX_REDIRECTS = 5;
-	private static final String DEFAULT_USER_AGENT = "Mozilla/5.0 (compatible; FastExcelPlus/2.1)";
+	private static final int MAX_DOWNLOAD_BYTES = 20 * 1024 * 1024; // 20MB 上限，防内存打爆
+	private static final String DEFAULT_USER_AGENT = "Mozilla/5.0 (compatible; FastExcelPlus/2.2)";
 	private static volatile SSLSocketFactory trustAllSslSocketFactory;
 
 	/**
-	 * 从网络 URL 下载图片字节数组（支持超时控制、跨协议重定向与可选忽略 SSL 证书校验）
+	 * 从网络 URL 下载图片字节数组（支持超时控制、跨协议重定向、防 SSRF 校验与大小上限控制）
 	 *
 	 * @param imageUrl       图片 URL
 	 * @param ignoreSsl      是否忽略 HTTPS SSL 证书校验（仅作用于当前连接）
@@ -54,6 +56,7 @@ public class ImageUtils {
 		String currentUrl = imageUrl;
 		for (int redirectCount = 0; redirectCount <= MAX_REDIRECTS; redirectCount++) {
 			URL target = new URL(currentUrl);
+			validateHttpTarget(target);
 			HttpURLConnection conn = (HttpURLConnection) target.openConnection();
 			try {
 				conn.setInstanceFollowRedirects(false);
@@ -85,11 +88,21 @@ public class ImageUtils {
 					throw new IOException("HTTP " + status + " when loading image from URL: " + currentUrl);
 				}
 
+				long contentLength = conn.getContentLengthLong();
+				if (contentLength > MAX_DOWNLOAD_BYTES) {
+					throw new IOException("Image exceeds max allowed size (" + MAX_DOWNLOAD_BYTES + " bytes): " + currentUrl);
+				}
+
 				try (InputStream is = conn.getInputStream();
 					 ByteArrayOutputStream baos = new ByteArrayOutputStream()) {
 					byte[] buffer = new byte[4096];
 					int bytesRead;
+					int total = 0;
 					while ((bytesRead = is.read(buffer)) != -1) {
+						total += bytesRead;
+						if (total > MAX_DOWNLOAD_BYTES) {
+							throw new IOException("Image exceeds max allowed size (" + MAX_DOWNLOAD_BYTES + " bytes): " + currentUrl);
+						}
 						baos.write(buffer, 0, bytesRead);
 					}
 					return baos.toByteArray();
@@ -100,6 +113,23 @@ public class ImageUtils {
 			}
 		}
 		throw new IOException("Too many redirects when loading image from URL: " + imageUrl);
+	}
+
+	private static void validateHttpTarget(URL target) throws IOException {
+		String protocol = target.getProtocol();
+		if (!"http".equalsIgnoreCase(protocol) && !"https".equalsIgnoreCase(protocol)) {
+			throw new IOException("Unsupported image URL protocol: " + protocol);
+		}
+		String host = target.getHost();
+		if (host == null || host.isEmpty()) {
+			throw new IOException("Invalid image URL host: " + target);
+		}
+		for (InetAddress addr : InetAddress.getAllByName(host)) {
+			if (addr.isLoopbackAddress() || addr.isLinkLocalAddress()
+					|| addr.isSiteLocalAddress() || addr.isAnyLocalAddress()) {
+				throw new IOException("Blocked private/internal image URL host: " + host);
+			}
+		}
 	}
 
 	private static SSLSocketFactory getTrustAllSslSocketFactory() throws Exception {

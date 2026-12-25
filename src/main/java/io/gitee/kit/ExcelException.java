@@ -16,4 +16,8 @@ public class ExcelException extends RuntimeException {
     public ExcelException(String message) {
         super(FastExcelPlusCoreConstants.FAST_EXCEL_PLUS_TIP + message);
     }
+
+    public ExcelException(String message, Throwable cause) {
+        super(FastExcelPlusCoreConstants.FAST_EXCEL_PLUS_TIP + message, cause);
+    }
 }

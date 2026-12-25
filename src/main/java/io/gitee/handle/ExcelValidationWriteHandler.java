@@ -1,23 +1,25 @@
 package io.gitee.handle;
 
-import io.gitee.annotation.ExcelValidation;
-import io.gitee.annotation.ValidationType;
-import cn.idev.excel.annotation.ExcelProperty;
 import cn.idev.excel.write.handler.SheetWriteHandler;
 import cn.idev.excel.write.metadata.holder.WriteSheetHolder;
 import cn.idev.excel.write.metadata.holder.WriteWorkbookHolder;
+import io.gitee.annotation.ExcelValidation;
+import io.gitee.annotation.ValidationType;
+import io.gitee.util.ExcelColumnIndexResolver;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.poi.hssf.usermodel.HSSFSheet;
 import org.apache.poi.ss.usermodel.*;
 import org.apache.poi.ss.util.CellRangeAddressList;
+import org.apache.poi.ss.util.CellReference;
 
 import java.lang.reflect.Field;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
  * Excel 数据验证写处理器
  * <p>
- * 为 Excel 列添加数据验证规则
+ * 按 Sheet 独立解析 {@link ExcelValidation} 并生成 POI 数据校验规则。
  * </p>
  *
  * @author HaiTao_G
@@ -26,223 +28,186 @@ import java.util.Map;
 @Slf4j
 public class ExcelValidationWriteHandler implements SheetWriteHandler {
 
-	/**
-	 * 数据类型
-	 */
-	private Class<?> dataClass;
+    private static final int MAX_EXPLICIT_LIST_CHARS = 255;
 
-	/**
-	 * 列索引 -> 验证信息
-	 */
-	private final Map<Integer, ValidationInfo> columnValidationMap = new HashMap<>();
+    private final Class<?> defaultDataClass;
+    private final int firstRow;
+    private final int lastRow;
+    private final boolean explicitRowRange;
 
-	/**
-	 * 验证的起始行（默认从第2行开始，第1行是表头）
-	 */
-	private int firstRow;
+    public ExcelValidationWriteHandler() {
+        this.defaultDataClass = null;
+        this.firstRow = 1;
+        this.lastRow = 65535;
+        this.explicitRowRange = false;
+    }
 
-	/**
-	 * 验证的结束行（默认到第65535行）
-	 */
-	private int lastRow;
+    public ExcelValidationWriteHandler(Class<?> dataClass) {
+        this.defaultDataClass = dataClass;
+        this.firstRow = 1;
+        this.lastRow = 65535;
+        this.explicitRowRange = false;
+    }
 
-	/**
-	 * Default constructor (for reflection instantiation)
-	 */
-	public ExcelValidationWriteHandler() {
-		this.dataClass = null;
-		this.firstRow = 1;
-		this.lastRow = 65535;
-	}
+    public ExcelValidationWriteHandler(Class<?> dataClass, int firstRow, int lastRow) {
+        this.defaultDataClass = dataClass;
+        this.firstRow = Math.max(0, firstRow);
+        this.lastRow = Math.max(this.firstRow, lastRow);
+        this.explicitRowRange = true;
+    }
 
-	public ExcelValidationWriteHandler(Class<?> dataClass) {
-		this(dataClass, 1, 65535);
-	}
+    @Override
+    public void afterSheetCreate(WriteWorkbookHolder writeWorkbookHolder, WriteSheetHolder writeSheetHolder) {
+        Class<?> clazz = writeSheetHolder.getClazz() != null ? writeSheetHolder.getClazz() : defaultDataClass;
+        if (clazz == null) {
+            return;
+        }
+        Map<Integer, ExcelValidation> validations = resolveValidations(clazz);
+        if (validations.isEmpty()) {
+            return;
+        }
 
-	public ExcelValidationWriteHandler(Class<?> dataClass, int firstRow, int lastRow) {
-		this.dataClass = dataClass;
-		this.firstRow = firstRow;
-		this.lastRow = lastRow;
-		initValidations();
-	}
+        Sheet sheet = writeSheetHolder.getSheet();
+        DataValidationHelper helper = sheet.getDataValidationHelper();
+        int effectiveFirstRow = explicitRowRange
+                ? firstRow
+                : ExcelColumnIndexResolver.resolveHeadRowNumber(writeSheetHolder);
+        int effectiveLastRow = Math.max(effectiveFirstRow, lastRow);
 
-	/**
-	 * 初始化验证规则
-	 */
-	private void initValidations() {
-		if (dataClass == null) {
-			return;
-		}
+        for (Map.Entry<Integer, ExcelValidation> entry : validations.entrySet()) {
+            int columnIndex = entry.getKey();
+            ExcelValidation validation = entry.getValue();
+            try {
+                DataValidationConstraint constraint = createConstraint(
+                        sheet, helper, validation, columnIndex, effectiveFirstRow);
+                if (constraint == null) {
+                    continue;
+                }
+                CellRangeAddressList regions = new CellRangeAddressList(
+                        effectiveFirstRow, effectiveLastRow, columnIndex, columnIndex);
+                DataValidation dataValidation = helper.createValidation(constraint, regions);
 
-		Field[] fields = dataClass.getDeclaredFields();
-		int columnIndex = 0;
+                if (validation.showErrorBox()) {
+                    dataValidation.setShowErrorBox(true);
+                    dataValidation.setErrorStyle(DataValidation.ErrorStyle.STOP);
+                    dataValidation.createErrorBox(validation.errorTitle(), validation.errorMessage());
+                } else if (!validation.errorMessage().isEmpty()) {
+                    dataValidation.setShowErrorBox(true);
+                    dataValidation.setErrorStyle(DataValidation.ErrorStyle.WARNING);
+                    dataValidation.createErrorBox(validation.errorTitle(), validation.errorMessage());
+                } else {
+                    dataValidation.setShowErrorBox(false);
+                }
 
-		for (Field field : fields) {
-			ExcelProperty excelProperty = field.getAnnotation(ExcelProperty.class);
-			ExcelValidation validation = field.getAnnotation(ExcelValidation.class);
+                if (validation.showPromptBox() && !validation.promptMessage().isEmpty()) {
+                    dataValidation.setShowPromptBox(true);
+                    dataValidation.createPromptBox(validation.promptTitle(), validation.promptMessage());
+                }
 
-			if (excelProperty != null) {
-				// 获取实际列索引
-				int index = excelProperty.index() >= 0 ? excelProperty.index() : columnIndex;
+                sheet.addValidationData(dataValidation);
+            } catch (Exception e) {
+                log.error("Failed to add validation for column {}", columnIndex, e);
+            }
+        }
+    }
 
-				// 如果有验证注解且已启用，则记录验证信息
-				if (validation != null && validation.enabled()) {
-					ValidationInfo info = new ValidationInfo();
-					info.field = field;
-					info.validation = validation;
-					columnValidationMap.put(index, info);
-					log.debug("Registered validation for column {}: {}", index, field.getName());
-				}
+    private Map<Integer, ExcelValidation> resolveValidations(Class<?> clazz) {
+        Map<Integer, ExcelValidation> map = new LinkedHashMap<>();
+        for (Map.Entry<Field, Integer> entry : ExcelColumnIndexResolver.resolveFieldColumnIndexes(clazz).entrySet()) {
+            ExcelValidation ann = entry.getKey().getAnnotation(ExcelValidation.class);
+            if (ann != null && ann.enabled()) {
+                map.put(entry.getValue(), ann);
+            }
+        }
+        return map;
+    }
 
-				// 正确更新 columnIndex：取当前 index + 1 和 columnIndex 的最大值
-				// 这样可以正确处理非连续的显式 index (如 0, 2, 5, 10)
-				columnIndex = Math.max(columnIndex, index + 1);
-			}
-		}
+    private DataValidationConstraint createConstraint(Sheet sheet, DataValidationHelper helper,
+                                                      ExcelValidation validation, int columnIndex, int startRow) {
+        ValidationType type = validation.type();
+        switch (type) {
+            case LIST: {
+                String[] options = validation.options();
+                if (options.length == 0) {
+                    return null;
+                }
+                int totalLen = String.join(",", options).length();
+                if (totalLen > MAX_EXPLICIT_LIST_CHARS) {
+                    log.warn("Explicit LIST validation exceeds Excel 255-char limit ({} chars) on column {}, skipping",
+                            totalLen, columnIndex);
+                    return null;
+                }
+                return helper.createExplicitListConstraint(options);
+            }
+            case NUMBER_RANGE:
+            case INTEGER:
+            case DECIMAL: {
+                int validationType = type == ValidationType.INTEGER
+                        ? DataValidationConstraint.ValidationType.INTEGER
+                        : DataValidationConstraint.ValidationType.DECIMAL;
+                boolean hasMin = validation.min() != Double.MIN_VALUE && !Double.isInfinite(validation.min());
+                boolean hasMax = validation.max() != Double.MAX_VALUE && !Double.isInfinite(validation.max());
+                String minStr = formatNumber(validation.min(), type == ValidationType.INTEGER);
+                String maxStr = formatNumber(validation.max(), type == ValidationType.INTEGER);
 
-		log.info("Initialized validations for {} columns", columnValidationMap.size());
-	}
+                if (hasMin && hasMax) {
+                    return helper.createNumericConstraint(validationType,
+                            DataValidationConstraint.OperatorType.BETWEEN, minStr, maxStr);
+                }
+                if (hasMin) {
+                    return helper.createNumericConstraint(validationType,
+                            DataValidationConstraint.OperatorType.GREATER_OR_EQUAL, minStr, null);
+                }
+                if (hasMax) {
+                    return helper.createNumericConstraint(validationType,
+                            DataValidationConstraint.OperatorType.LESS_OR_EQUAL, maxStr, null);
+                }
+                return null;
+            }
+            case DATE: {
+                // XSSF 中 createDateConstraint 忽略 dateFormat，直接传 Excel 日期序列值避免 "1900-01-01" 被当算术减法
+                if (sheet instanceof HSSFSheet) {
+                    return helper.createDateConstraint(DataValidationConstraint.OperatorType.BETWEEN,
+                            "1900-01-01", "2099-12-31", "yyyy-MM-dd");
+                }
+                return helper.createDateConstraint(DataValidationConstraint.OperatorType.BETWEEN,
+                        "1", "73050", validation.dateFormat());
+            }
+            case TIME:
+                return helper.createTimeConstraint(DataValidationConstraint.OperatorType.BETWEEN,
+                        "00:00:00", "23:59:59");
+            case TEXT_LENGTH: {
+                if (validation.minLength() > 0 && validation.maxLength() < Integer.MAX_VALUE) {
+                    return helper.createTextLengthConstraint(DataValidationConstraint.OperatorType.BETWEEN,
+                            String.valueOf(validation.minLength()), String.valueOf(validation.maxLength()));
+                }
+                if (validation.minLength() > 0) {
+                    return helper.createTextLengthConstraint(DataValidationConstraint.OperatorType.GREATER_OR_EQUAL,
+                            String.valueOf(validation.minLength()), null);
+                }
+                if (validation.maxLength() < Integer.MAX_VALUE) {
+                    return helper.createTextLengthConstraint(DataValidationConstraint.OperatorType.LESS_OR_EQUAL,
+                            String.valueOf(validation.maxLength()), null);
+                }
+                return null;
+            }
+            case FORMULA: {
+                if (validation.formula().isEmpty()) {
+                    return null;
+                }
+                String currentCell = CellReference.convertNumToColString(columnIndex) + (startRow + 1);
+                String formula = validation.formula().replace("{current_cell}", currentCell);
+                return helper.createCustomConstraint(formula);
+            }
+            case ANY:
+                return helper.createCustomConstraint("TRUE");
+            default:
+                log.warn("Unsupported validation type: {}", type);
+                return null;
+        }
+    }
 
-	@Override
-	public void afterSheetCreate(WriteWorkbookHolder writeWorkbookHolder, WriteSheetHolder writeSheetHolder) {
-		Sheet sheet = writeSheetHolder.getSheet();
-		DataValidationHelper helper = sheet.getDataValidationHelper();
-
-		for (Map.Entry<Integer, ValidationInfo> entry : columnValidationMap.entrySet()) {
-			int columnIndex = entry.getKey();
-			ValidationInfo info = entry.getValue();
-			ExcelValidation validation = info.validation;
-
-			try {
-				// 创建验证约束
-				DataValidationConstraint constraint = createConstraint(helper, validation);
-				if (constraint == null) {
-					continue;
-				}
-
-				// 创建验证区域
-				CellRangeAddressList regions = new CellRangeAddressList(firstRow, lastRow, columnIndex,
-						columnIndex);
-
-				// 创建数据验证
-				DataValidation dataValidation = helper.createValidation(constraint, regions);
-
-				// 设置错误提示
-				if (validation.showErrorBox()) {
-					dataValidation.setShowErrorBox(true);
-					dataValidation.setErrorStyle(DataValidation.ErrorStyle.STOP);
-					dataValidation.createErrorBox(validation.errorTitle(), validation.errorMessage());
-				}
-
-				// 设置输入提示
-				if (validation.showPromptBox() && !validation.promptMessage().isEmpty()) {
-					dataValidation.setShowPromptBox(true);
-					dataValidation.createPromptBox(validation.promptTitle(), validation.promptMessage());
-				}
-
-				// 应用验证
-				sheet.addValidationData(dataValidation);
-
-				log.debug("Added validation for column {}: {}", columnIndex, validation.type());
-			}
-			catch (Exception e) {
-				log.error("Failed to add validation for column {}", columnIndex, e);
-			}
-		}
-	}
-
-	/**
-	 * 创建验证约束
-	 */
-	private DataValidationConstraint createConstraint(DataValidationHelper helper, ExcelValidation validation) {
-		ValidationType type = validation.type();
-
-		switch (type) {
-			case LIST:
-				// 下拉列表
-				if (validation.options().length == 0) {
-					log.warn("LIST validation requires options");
-					return null;
-				}
-				return helper.createExplicitListConstraint(validation.options());
-
-			case NUMBER_RANGE:
-			case INTEGER:
-			case DECIMAL:
-				// 数值范围
-				int operatorType = DataValidationConstraint.OperatorType.BETWEEN;
-				int validationType = type == ValidationType.INTEGER ? DataValidationConstraint.ValidationType.INTEGER
-						: DataValidationConstraint.ValidationType.DECIMAL;
-
-				if (validation.min() != Double.MIN_VALUE && validation.max() != Double.MAX_VALUE) {
-					// 范围验证
-					return helper.createNumericConstraint(validationType, operatorType,
-							String.valueOf(validation.min()), String.valueOf(validation.max()));
-				}
-				else if (validation.min() != Double.MIN_VALUE) {
-					// 最小值验证
-					return helper.createNumericConstraint(validationType,
-							DataValidationConstraint.OperatorType.GREATER_OR_EQUAL, String.valueOf(validation.min()),
-							null);
-				}
-				else if (validation.max() != Double.MAX_VALUE) {
-					// 最大值验证
-					return helper.createNumericConstraint(validationType,
-							DataValidationConstraint.OperatorType.LESS_OR_EQUAL, String.valueOf(validation.max()),
-							null);
-				}
-				return null;
-
-			case DATE:
-			case TIME:
-				// 日期/时间验证
-				return helper.createDateConstraint(DataValidationConstraint.OperatorType.BETWEEN, "1900-01-01",
-						"2099-12-31", validation.dateFormat());
-
-			case TEXT_LENGTH:
-				// 文本长度验证
-				if (validation.minLength() > 0 && validation.maxLength() < Integer.MAX_VALUE) {
-					return helper.createTextLengthConstraint(DataValidationConstraint.OperatorType.BETWEEN,
-							String.valueOf(validation.minLength()), String.valueOf(validation.maxLength()));
-				}
-				else if (validation.minLength() > 0) {
-					return helper.createTextLengthConstraint(
-							DataValidationConstraint.OperatorType.GREATER_OR_EQUAL,
-							String.valueOf(validation.minLength()), null);
-				}
-				else if (validation.maxLength() < Integer.MAX_VALUE) {
-					return helper.createTextLengthConstraint(DataValidationConstraint.OperatorType.LESS_OR_EQUAL,
-							String.valueOf(validation.maxLength()), null);
-				}
-				return null;
-
-			case FORMULA:
-				// 自定义公式
-				if (validation.formula().isEmpty()) {
-					log.warn("FORMULA validation requires formula");
-					return null;
-				}
-				return helper.createCustomConstraint(validation.formula());
-
-			case ANY:
-				// 任意值（仅用于显示提示）
-				return helper.createCustomConstraint("TRUE");
-
-			default:
-				log.warn("Unsupported validation type: {}", type);
-				return null;
-		}
-	}
-
-	/**
-	 * 验证信息
-	 */
-	private static class ValidationInfo {
-
-		Field field;
-
-		ExcelValidation validation;
-
-	}
-
+    private String formatNumber(double value, boolean asInteger) {
+        return asInteger ? String.valueOf((long) value) : String.valueOf(value);
+    }
 }

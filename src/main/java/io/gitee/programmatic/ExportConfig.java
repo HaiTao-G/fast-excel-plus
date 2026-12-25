@@ -12,7 +12,9 @@ import lombok.Data;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.UnaryOperator;
 
 /**
@@ -51,9 +53,23 @@ public class ExportConfig {
     private List<ChartConfig> charts = new ArrayList<>();
     private List<SheetConfig> sheets = new ArrayList<>();
     /**
+     * 运行时动态键值映射表（key -> (Java值 -> Excel标签)），配合 @ExcelMap(key = "...") 使用
+     */
+    private Map<String, Map<?, String>> mappings = new LinkedHashMap<>();
+    /**
      * 可选的 WriterBuilder 后置定制器（用于注解模式兼容旧版 WriterBuilderEnhancer）
      */
     private UnaryOperator<ExcelWriterBuilder> writerBuilderCustomizer;
+
+    /**
+     * 添加运行时动态键值映射表
+     */
+    public ExportConfig addMapping(String key, Map<?, String> mapping) {
+        if (key != null && !key.isEmpty() && mapping != null) {
+            this.mappings.put(key, mapping);
+        }
+        return this;
+    }
 
     /**
      * 从 @ExportExcel 注解构建 ExportConfig（不含 sheets，由调用方按单/多 Sheet 追加）

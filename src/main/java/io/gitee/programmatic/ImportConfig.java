@@ -9,7 +9,9 @@ import lombok.Data;
 import lombok.experimental.Accessors;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 编程式导入配置 - 对标 @ImportExcel 和 @ImportProgress 注解
@@ -35,4 +37,18 @@ public class ImportConfig<T> {
     private List<Converter<?>> converters = new ArrayList<>();
     private ImportProgressListener progressListener;
     private int progressInterval = 100;
+    /**
+     * 运行时动态键值映射表（key -> (Java值 -> Excel标签)），配合 @ExcelMap(key = "...") 使用
+     */
+    private Map<String, Map<?, String>> mappings = new LinkedHashMap<>();
+
+    /**
+     * 添加运行时动态键值映射表
+     */
+    public ImportConfig<T> addMapping(String key, Map<?, String> mapping) {
+        if (key != null && !key.isEmpty() && mapping != null) {
+            this.mappings.put(key, mapping);
+        }
+        return this;
+    }
 }
