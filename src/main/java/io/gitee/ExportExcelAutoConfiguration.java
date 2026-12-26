@@ -84,12 +84,17 @@ public class ExportExcelAutoConfiguration {
         }
 
         /**
-         * 注册 @ExportExcel 动态文件名解析切面
+         * 注册 @ExportExcel 动态文件名解析切面（仅在宿主引入 AspectJ / spring-boot-starter-aop 时启用）
          */
-        @Bean
-        @ConditionalOnMissingBean
-        public DynamicNameAspect dynamicNameAspect(NameProcessor nameProcessor) {
-            return new DynamicNameAspect(nameProcessor);
+        @Configuration(proxyBeanMethods = false)
+        @ConditionalOnClass(name = "org.aspectj.lang.annotation.Aspect")
+        static class DynamicNameAspectConfiguration {
+
+            @Bean
+            @ConditionalOnMissingBean
+            public DynamicNameAspect dynamicNameAspect(NameProcessor nameProcessor) {
+                return new DynamicNameAspect(nameProcessor);
+            }
         }
 
         /**
