@@ -13,8 +13,8 @@ import java.util.UUID;
 /**
  * 编程式 Excel Web 适配工具
  * <p>
- * 将 {@code javax.servlet} 依赖隔离在此类中，避免核心类 {@link FastExcelPlus} 与 {@link ExcelExportEngine}
- * 在 Spring Boot 3 (jakarta.servlet) 环境下产生类加载兼容问题。
+ * 通过 {@link ServletBridge} 反射桥接 Servlet 响应对象，避免核心类 {@link FastExcelPlus} 与 {@link ExcelExportEngine}
+ * 在 Spring Boot 3.x / 4.x (jakarta.servlet) 环境下产生类加载兼容问题。
  * </p>
  *
  * @author HaiTao_G

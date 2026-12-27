@@ -4,8 +4,8 @@
 
 | 依赖 | 版本要求 |
 |------|---------|
-| JDK | 11+ |
-| Spring Boot | 2.7+ 或 3.x |
+| JDK | 11+（Spring Boot 4.x 需 JDK 17+） |
+| Spring Boot | 2.7+、3.x 或 4.x |
 | Maven | 3.6+ |
 
 ## 添加依赖
@@ -65,9 +65,12 @@ excel.template-path=excel
 
 ## 注意事项
 
-1. **Spring Boot 2.x 与 3.x 兼容**
-   - 编程式核心引擎（`FastExcelPlus`、`ExcelExportEngine`、`ExcelImportEngine`）完全不依赖 `javax.servlet`，可在 Spring Boot 2.x / 3.x 及非 Spring 环境中安全运行。
-   - Servlet 响应导出能力已隔离在 `FastExcelWeb` 工具类中。
+1. **Spring Boot 2.x / 3.x / 4.x 兼容**
+   - 编程式核心引擎（`FastExcelPlus`、`ExcelExportEngine`、`ExcelImportEngine`）与 Web 适配层（`ServletBridge`、`FastExcelWeb`）均无 `javax.servlet` / `javax.validation` 直接依赖，单包即可在 Spring Boot 2.7 / 3.x / 4.x 及非 Spring 环境中运行。
+   - **Spring Boot 4.x 注意事项**：
+     - Web 应用请引入 `spring-boot-starter-webmvc`（替代 `spring-boot-starter-web`）。
+     - 如需使用 `@ExportExcel` 的 SpEL 动态文件名功能（`DynamicNameAspect`），请引入 `spring-boot-starter-aspectj`（替代 `spring-boot-starter-aop`），并确保编译参数包含 `-parameters`（`spring-boot-starter-parent` 默认已开启）。
+     - 导入校验依赖 `spring-boot-starter-validation` 保持不变，底层 Jakarta Bean Validation 3.1 由 `Validators` 自动探测。
 
 2. **与其他 Excel 库共存**
    - 本库底层基于 `cn.idev.excel:fastexcel`，如项目中已引入旧版 `easyexcel`，建议移除以避免包冲突。

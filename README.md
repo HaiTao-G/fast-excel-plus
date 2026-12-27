@@ -3,14 +3,14 @@
 [![License](https://img.shields.io/badge/license-Apache%202-blue.svg)](https://www.apache.org/licenses/LICENSE-2.0)
 [![Maven Central](https://img.shields.io/maven-central/v/io.gitee.haitao1997/fast-excel-plus.svg)](https://central.sonatype.com/artifact/io.gitee.haitao1997/fast-excel-plus)
 
-基于 [FastExcel](https://github.com/apache/fesod) 的企业级 Excel 导入导出增强工具，同时支持**注解声明式**与**编程式 Fluent API** 双模式，零配置兼容 **Spring Boot 2.x / 3.x** 与非 Spring 环境。
+基于 [FastExcel](https://github.com/apache/fesod) 的企业级 Excel 导入导出增强工具，同时支持**注解声明式**与**编程式 Fluent API** 双模式，零配置兼容 **Spring Boot 2.x / 3.x / 4.x** 与非 Spring 环境。
 
 ## ✨ 特性
 
 - 🚀 **注解 + 编程式双模式**: 支持 `@ExportExcel` / `@ImportExcel` 声明式注解，也提供 `FastExcelPlus` / `FastExcelWeb` 链式编程 API，脱离 Controller 与 Spring 即可使用
 - 🌊 **编程式流式与多 Sheet 导入**: 支持 `doReadWithResult()` 校验导入、`doReadBatch()` 大文件分批流式消费防 OOM、`readSheets()` 多 Sheet 一次解析及加密文件读取
 - 🖼️ **图片导入导出增强**: 支持 URL / 本地路径 / 字节数组 / Base64 嵌入，支持跳过 HTTPS 自签名 SSL 校验、超时与重定向控制、格式自动识别及 3 种单元格锚点模式（`MOVE_DONT_RESIZE` / `MOVE_AND_RESIZE` / `DONT_MOVE_AND_RESIZE`）
-- 🔄 **Spring Boot 2.x & 3.x 双版本兼容**: 内置 `ServletBridge` 与双版本 `Validators` 自适应层，同时支持 `javax.*` 与 `jakarta.*`，无需任何字节码转换插件
+- 🔄 **Spring Boot 2.x / 3.x / 4.x 全版本兼容**: 内置 `ServletBridge` 与双版本 `Validators` 自适应层，同时支持 `javax.*` 与 `jakarta.*`（含 Jakarta EE 11 / Servlet 6.1），无需任何字节码转换插件
 - 📝 **功能丰富**: 支持单/多 Sheet、模板导出与填充、数据验证、跨字段校验等
 - 🎨 **灵活定制**: 支持自定义转换器、样式处理器与 `WriterBuilderEnhancer` 扩展点
 - 🔄 **字典转换**: 支持字典值与标签的自动转换
@@ -29,8 +29,8 @@
 
 ## 📦 依赖要求
 
-- JDK 11+
-- Spring Boot 2.7+ 或 3.x
+- JDK 11+（Spring Boot 4.x 需 JDK 17+）
+- Spring Boot 2.7+、3.x 或 4.x
 
 ## 🚀 快速开始
 
@@ -44,7 +44,7 @@
 </dependency>
 ```
 
-**注意**: 本库同时支持 Spring Boot 2.x 和 3.x，无需额外配置。
+**注意**: 本库同时支持 Spring Boot 2.x、3.x 和 4.x，无需额外配置。Spring Boot 4.x 用户如使用 `@ExportExcel` 动态 SpEL 文件名，请引入 `spring-boot-starter-aspectj`（替代 `spring-boot-starter-aop`）。
 
 ### 2. 创建实体类
 
@@ -1056,9 +1056,11 @@ private LocalDateTime createTime;
 private BigDecimal amount;
 ```
 
-#### 5.4 Spring Boot 2.x 和 3.x 兼容性
+#### 5.4 Spring Boot 2.x / 3.x / 4.x 兼容性
 
-本库同时支持 Spring Boot 2.x 和 3.x，无需任何额外配置。内部已自动处理 `javax.*` 和 `jakarta.*` 包的兼容性。
+本库同时支持 Spring Boot 2.x、3.x 和 4.x，无需任何额外配置。内部已自动处理 `javax.*` 和 `jakarta.*` 包的兼容性（含 Jakarta EE 11 / Servlet 6.1）。
+
+- **Spring Boot 4.x Starter 说明**：Web 模块使用 `spring-boot-starter-webmvc`；如需使用 `@ExportExcel` 动态 SpEL 文件名切面，请引入 `spring-boot-starter-aspectj`（替代 `spring-boot-starter-aop`），并确保编译开启 `-parameters`。
 
 ### 六、嵌套对象导出增强功能 🆕
 

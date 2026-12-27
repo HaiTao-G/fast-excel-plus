@@ -84,7 +84,8 @@ public class ExportExcelAutoConfiguration {
         }
 
         /**
-         * 注册 @ExportExcel 动态文件名解析切面（仅在宿主引入 AspectJ / spring-boot-starter-aop 时启用）
+         * 注册 @ExportExcel 动态文件名解析切面（仅在宿主引入 AspectJ 时启用：
+         * Spring Boot 2.x/3.x 为 spring-boot-starter-aop，Spring Boot 4.x 为 spring-boot-starter-aspectj）
          */
         @Configuration(proxyBeanMethods = false)
         @ConditionalOnClass(name = "org.aspectj.lang.annotation.Aspect")
@@ -141,7 +142,7 @@ public class ExportExcelAutoConfiguration {
 
         /**
          * 请求结束时兜底清理 ExcelMappingContext，防止 Controller 抛异常未走到 ReturnValueHandler 时泄漏 ThreadLocal。
-         * 使用 WebRequestInterceptor 避免直接引用 javax.servlet / jakarta.servlet，同时兼容 Spring Boot 2.x 与 3.x。
+         * 使用 WebRequestInterceptor 避免直接引用 javax.servlet / jakarta.servlet，同时兼容 Spring Boot 2.x / 3.x / 4.x。
          */
         @Override
         public void addInterceptors(InterceptorRegistry registry) {

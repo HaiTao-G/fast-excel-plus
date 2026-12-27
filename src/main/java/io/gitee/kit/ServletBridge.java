@@ -13,7 +13,7 @@ import java.util.concurrent.ConcurrentMap;
  * Servlet API 反射桥接工具
  * <p>
  * 同时兼容 Spring Boot 2.x ({@code javax.servlet.http.*}) 与
- * Spring Boot 3.x ({@code jakarta.servlet.http.*})，无需任何构建期或容器级字节码转换插件。
+ * Spring Boot 3.x / 4.x ({@code jakarta.servlet.http.*})，无需任何构建期或容器级字节码转换插件。
  * 优先解析 public 接口上的方法句柄，兼容 Tomcat / Undertow / Jetty 及 JDK 17+ 模块封装。
  * </p>
  *

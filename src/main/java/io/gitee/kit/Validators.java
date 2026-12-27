@@ -23,7 +23,7 @@ import java.util.Set;
  * <p>
  * 运行期自动探测并同时兼容：
  * <ul>
- *     <li>Spring Boot 3.x：{@code jakarta.validation.*}</li>
+ *     <li>Spring Boot 3.x / 4.x：{@code jakarta.validation.*}</li>
  *     <li>Spring Boot 2.x：{@code javax.validation.*}</li>
  *     <li>非 Spring 无校验依赖环境：自动降级为空校验，不抛类加载异常</li>
  * </ul>
