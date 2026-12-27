@@ -7,7 +7,7 @@ outline: [2, 3]
 
 为了保证核心引擎 `FastExcelPlus`、`ExcelExportEngine`、`ExcelImportEngine` **零 Servlet 依赖**，所有涉及 `HttpServletResponse` 的下载写出逻辑均集中在工具类 `FastExcelWeb` 中。
 
-自 **v2.2.0** 起，`FastExcelWeb` 参数签名统一接收 `Object response`，底层通过 `ServletBridge` 反射桥接调用公共接口方法句柄，**无需任何构建期或容器级字节码转换插件，无缝同时兼容 Spring Boot 2.x（`javax.servlet.http.HttpServletResponse`）与 Spring Boot 3.x（`jakarta.servlet.http.HttpServletResponse`）**。
+自 **v2.2.0** 起，`FastExcelWeb` 参数签名统一接收 `Object response`，底层通过 `ServletBridge` 反射桥接调用公共接口方法句柄，**无需任何构建期或容器级字节码转换插件，无缝同时兼容 Spring Boot 2.x（`javax.servlet.http.HttpServletResponse`）与 Spring Boot 3.x / 4.x（`jakarta.servlet.http.HttpServletResponse`）**。
 
 ## 1. 直接写出 `FastExcelPlus` 构建器
 
@@ -19,7 +19,7 @@ outline: [2, 3]
 - 自动写入跨域暴露头 `Access-Control-Expose-Headers: Content-Disposition`，方便前端读取文件名；
 - 复用构建器绑定的默认或自定义 `ExcelExportEngine`，写出至 `response.getOutputStream()`。
 
-参考示例工程 `ProgrammaticExportController#singleExport`（Spring Boot 3 `jakarta.servlet` 环境下直接传入 `HttpServletResponse`）：
+参考示例工程 `ProgrammaticExportController#singleExport`（Spring Boot 3.x / 4.x `jakarta.servlet` 环境下直接传入 `HttpServletResponse`）：
 
 ```java
 import jakarta.servlet.http.HttpServletResponse; // Spring Boot 2.x 使用 javax.servlet.http.HttpServletResponse
@@ -79,11 +79,11 @@ FastExcelWeb.export(config, response);
 FastExcelWeb.export(customExportEngine, config, response);
 ```
 
-## 3. Spring Boot 2.x 与 Spring Boot 3.x 双版本无缝兼容
+## 3. Spring Boot 2.x / 3.x / 4.x 全版本无缝兼容
 
 `FastExcelWeb` 内部通过 `io.gitee.kit.ServletBridge` 适配 `HttpServletResponse`：
 
-- **统一调用方式**：无论项目使用 `javax.servlet.http.HttpServletResponse`（Spring Boot 2.x）还是 `jakarta.servlet.http.HttpServletResponse`（Spring Boot 3.x），直接调用 `FastExcelWeb.writeTo(builder, response)` 或 `FastExcelWeb.export(config, response)` 即可，无需手工设置响应头，也不会触发 `NoClassDefFoundError`。
+- **统一调用方式**：无论项目使用 `javax.servlet.http.HttpServletResponse`（Spring Boot 2.x）还是 `jakarta.servlet.http.HttpServletResponse`（Spring Boot 3.x / 4.x，含 Servlet 6.1），直接调用 `FastExcelWeb.writeTo(builder, response)` 或 `FastExcelWeb.export(config, response)` 即可，无需手工设置响应头，也不会触发 `NoClassDefFoundError`。
 - **JDK 17+ 与多容器兼容**：`ServletBridge` 会优先从目标响应对象实现的 `public` 接口上解析并缓存 `setContentType`、`setCharacterEncoding`、`setHeader`、`getOutputStream` 方法，避免 Tomcat / Undertow / Jetty 内部包级私有实现类在 JDK 17+ 强封装下触发 `IllegalAccessException`。
 
 ::: tip 自定义响应头场景

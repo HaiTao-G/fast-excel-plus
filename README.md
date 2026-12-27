@@ -40,7 +40,7 @@
 <dependency>
     <groupId>io.gitee.haitao1997</groupId>
     <artifactId>fast-excel-plus</artifactId>
-    <version>2.2.0</version>
+    <version>2.5.0</version>
 </dependency>
 ```
 

@@ -34,8 +34,8 @@ fast-excel-plus 是基于 [FastExcel](https://github.com/apache/fesod) 的 Excel
 
 ## 依赖要求
 
-- JDK 17+
-- Spring Boot 2.7+ 或 3.x
+- JDK 11+（Spring Boot 4.x 需 JDK 17+）
+- Spring Boot 2.7+、3.x 或 4.x
 
 ## 致谢
 

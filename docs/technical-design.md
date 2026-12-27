@@ -5,7 +5,7 @@ outline: [2, 3]
 
 # fast-excel-plus 技术架构与设计方案
 
-本文档面向项目维护者与接入开发者，系统梳理 `fast-excel-plus`（v2.2.0）的架构分层、双核运行链路、核心子系统设计决策及扩展开发指南，帮助在 10 分钟内建立完整的源码全局视图。
+本文档面向项目维护者与接入开发者，系统梳理 `fast-excel-plus`（v2.5.0）的架构分层、双核运行链路、核心子系统设计决策及扩展开发指南，帮助在 10 分钟内建立完整的源码全局视图。
 
 ---
 
@@ -14,7 +14,7 @@ outline: [2, 3]
 `fast-excel-plus` 是基于 [FastExcel](https://github.com/fast-excel/fastexcel)（EasyExcel 演进版）与 Apache POI 构建的企业级 Excel 导入导出增强框架。核心设计围绕四个工程目标展开：
 
 1. **声明式与编程式「双入口、同源双核」**：Spring MVC 控制器注解（`@ExportExcel` / `@ImportExcel`）与编程式链式 API（`FastExcelPlus` / `FastExcelWeb`）底层共用同一套 `ExcelExportEngine` 与 `ExcelImportEngine`，消除两套逻辑演进不一致的维护成本。
-2. **跨环境与跨代无感兼容**：一套二进制 Jar 同时支持 **Spring Boot 2.x（`javax.*`）**、**Spring Boot 3.x（`jakarta.*`）**、**非 Web 批处理服务** 以及 **无 Spring 的纯 Java 应用**，无需字节码转换插件。
+2. **跨环境与跨代无感兼容**：一套二进制 Jar 同时支持 **Spring Boot 2.x（`javax.*`）**、**Spring Boot 3.x / 4.x（`jakarta.*`，含 Jakarta EE 11 / Servlet 6.1）**、**非 Web 批处理服务** 以及 **无 Spring 的纯 Java 应用**，无需字节码转换插件。
 3. **流式低内存与 POI 富特性兼得**：默认采用 `SXSSF` 流式窗口写出大文件；对条件样式、图片行高、自动合并做流式即时处理，对必须依赖完整 DOM 的图表、水印、批注按需自动切换 `XSSF` 并做工作簿级资源去重。
 4. **零样板数据映射与声明式校验**：内置枚举/静态 Map/动态上下文 Map/字典四合一双向转换，以及 10 类跨字段/跨行校验规则，无需为每个业务字段手写 `Converter` 或命令式校验循环。
 
@@ -24,7 +24,7 @@ outline: [2, 3]
 | :--- | :--- | :--- |
 | Java | `11+`（兼容至 JDK 21+） | 基础编译目标，反射桥接兼容 JDK 17+ 模块强封装 |
 | FastExcel | `1.3.0`（内含 POI 5.x） | 底层 SAX 流式读取与 SXSSF/XSSF 写入基础引擎 |
-| Spring Boot | `2.7.x` ~ `3.x`（Web 依赖 `provided`） | 自动配置、SpEL 解析、MVC 参数/返回值拦截（非必选） |
+| Spring Boot | `2.7.x` ~ `4.x`（Web 依赖 `provided`） | 自动配置、SpEL 解析、MVC 参数/返回值拦截（非必选） |
 | Bean Validation | `javax.validation` / `jakarta.validation` | 单字段约束校验（运行期动态探测，缺失时自动降级） |
 
 ---
@@ -185,14 +185,14 @@ outline: [2, 3]
 
 ## 五、六大核心子系统设计深度解析
 
-### 5.1 自动配置与跨代兼容设计（Spring Boot 2/3 & 非 Web）
+### 5.1 自动配置与跨代兼容设计（Spring Boot 2/3/4 & 非 Web）
 
 1. **Web 与非 Web 自动配置解耦（`ExportExcelAutoConfiguration`）**：
    - 外层 `@AutoConfiguration` 无 `@ConditionalOnWebApplication` 限制，直接 `@Import({ExcelHandlerConfiguration.class, DictServiceConfiguration.class})`，确保纯后台批处理/Dubbo/CLI 应用也能自动装配 `ExcelExportEngine`、`ExcelImportEngine` 与 `DictService` 并注入 `FastExcelPlus` 静态默认引擎。
    - 所有依赖 `spring-webmvc` 的组件（`ManySheetWriteHandler`、`SingleSheetWriteHandler`、`ExportExcelReturnValueHandler`、`ImportExcelArgumentResolver`、`DynamicNameAspect`、`WebRequestInterceptor`）全部封装在带 `@ConditionalOnWebApplication(type = SERVLET)` 与 `@ConditionalOnClass(RequestMappingHandlerAdapter.class)` 的静态内部类 `WebMvcConfiguration` 中。
-   - **消除 Spring Boot 3 循环依赖**：`WebMvcConfiguration` 同时实现了 `WebMvcConfigurer`（注册清理拦截器）和 `SmartInitializingSingleton`（将自定义 ReturnValueHandler / ArgumentResolver 置顶插入 `RequestMappingHandlerAdapter`），构造器全部采用 `ObjectProvider<...>` 延迟获取，避免早期实例化 `WebMvcConfigurer` 时反向触发 `RequestMappingHandlerAdapter` 初始化闭环。
+   - **消除 Spring Boot 3 / 4 循环依赖与模块化包差异**：`WebMvcConfiguration` 同时实现了 `WebMvcConfigurer`（注册清理拦截器）和 `SmartInitializingSingleton`（将自定义 ReturnValueHandler / ArgumentResolver 置顶插入 `RequestMappingHandlerAdapter`），构造器全部采用 `ObjectProvider<...>` 延迟获取，避免早期实例化 `WebMvcConfigurer` 时反向触发 `RequestMappingHandlerAdapter` 初始化闭环，也无需依赖 Boot 3/4 中包路径发生迁移的 `WebMvcAutoConfiguration`。
 2. **Servlet API 零依赖桥接（`ServletBridge`）**：
-   - 编译期仅 `provided` 引用 `javax.servlet-api`，运行期对传入的 `Object response / request` 通过反射调用 `setContentType`、`setHeader`、`getOutputStream`、`getInputStream` 并按 `Class<?>` 缓存 `Method`。
+   - 主代码完全不直接引用 `javax.servlet` 或 `jakarta.servlet`，运行期对传入的 `Object response / request` 通过反射调用 `setContentType`、`setHeader`、`getOutputStream`、`getInputStream` 并按 `Class<?>` 缓存 `Method`。
    - **JDK 17+ 模块封装适配**：`findPublicMethod` 优先沿着 `Class.getInterfaces()` 查找 `public` 接口（如 `jakarta.servlet.http.HttpServletResponse`）上的方法声明，而非容器内部包级私有实现类，彻底避免非法反射访问异常。
 3. **Bean Validation 双版本自适应（`Validators`）**：
    - 类加载时通过 `Class.forName(..., false, cl)` 同时探测 `jakarta.validation` 与 `javax.validation` 并缓存反射适配器；若运行环境未引入任何校验器依赖，自动降级为空集合返回，不抛 `NoClassDefFoundError`。

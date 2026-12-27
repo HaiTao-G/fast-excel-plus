@@ -16,14 +16,14 @@
 <dependency>
     <groupId>io.gitee.haitao1997</groupId>
     <artifactId>fast-excel-plus</artifactId>
-    <version>2.0.0</version>
+    <version>2.5.0</version>
 </dependency>
 ```
 
 ### Gradle
 
 ```groovy
-implementation 'io.gitee.haitao1997:fast-excel-plus:2.0.0'
+implementation 'io.gitee.haitao1997:fast-excel-plus:2.5.0'
 ```
 
 ## 全局配置项
@@ -59,7 +59,7 @@ excel.template-path=excel
 <dependency>
     <groupId>io.gitee.haitao1997</groupId>
     <artifactId>fast-excel-plus</artifactId>
-    <version>2.0.0</version>
+    <version>2.5.0</version>
 </dependency>
 ```
 

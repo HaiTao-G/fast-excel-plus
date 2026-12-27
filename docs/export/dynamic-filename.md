@@ -7,6 +7,14 @@ outline: [2, 3]
 
 `@ExportExcel` 的 `name` 属性支持通过 **SpEL（Spring Expression Language）** 动态生成导出文件名（由 `NameSpelExpressionProcessor` 解析），内置常用时间/UUID 预定义变量和格式化、文件名清理函数。
 
+::: tip AspectJ 依赖与编译参数说明
+动态文件名通过 `DynamicNameAspect` 切面实现，宿主工程需引入 AspectJ Starter：
+- **Spring Boot 2.x / 3.x**：`spring-boot-starter-aop`
+- **Spring Boot 4.x**：`spring-boot-starter-aspectj`
+
+使用 `#参数名` 访问方法入参时，请确保编译开启 `-parameters`（`spring-boot-starter-parent` 默认已开启）。
+:::
+
 ## 核心配置参数
 
 | API | 作用 | 类型 | 默认值 |

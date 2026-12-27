@@ -8,14 +8,14 @@ outline: [2, 3]
 从 **v2.1.0** 开始，`fast-excel-plus` 将底层读写逻辑彻底重构为与注解模式同源的双引擎架构：
 
 - **声明式接口（`@ExportExcel` / `@ImportExcel`）**：适合 Spring MVC Controller 层，一行注解搞定下载与上传绑定。
-- **编程式接口（`FastExcelPlus` / `FastExcelWeb`）**：适合 Service 层、定时任务、MQ 消费、OSS 上传、大文件分批落库以及非 Spring 应用，**核心类零 Servlet 依赖**；Web 下载工具 `FastExcelWeb` 通过 `ServletBridge` 同时兼容 Spring Boot 2.x（`javax.servlet`）与 Spring Boot 3.x（`jakarta.servlet`）。
+- **编程式接口（`FastExcelPlus` / `FastExcelWeb`）**：适合 Service 层、定时任务、MQ 消费、OSS 上传、大文件分批落库以及非 Spring 应用，**核心类零 Servlet 依赖**；Web 下载工具 `FastExcelWeb` 通过 `ServletBridge` 同时兼容 Spring Boot 2.x（`javax.servlet`）与 Spring Boot 3.x / 4.x（`jakarta.servlet`）。
 
 ## 编程式模块导航
 
 | 模块文档 | 核心入口 | 适用场景 |
 | :--- | :--- | :--- |
 | [📤 单 / 多 Sheet 与流式导出](/programmatic/export) | `FastExcelPlus.export()` / `.fill()` | 单/多 Sheet、模板填充、加密、特殊路径自动路由，写出至文件 / 流 / `InputStream` |
-| [🌐 Web 响应导出 (FastExcelWeb)](/programmatic/web-export) | `FastExcelWeb.writeTo()` / `.export()` | 动态构建条件后写出 `HttpServletResponse`（基于 `ServletBridge` 原生兼容 SB2/SB3） |
+| [🌐 Web 响应导出 (FastExcelWeb)](/programmatic/web-export) | `FastExcelWeb.writeTo()` / `.export()` | 动态构建条件后写出 `HttpServletResponse`（基于 `ServletBridge` 原生兼容 SB2 / SB3 / SB4） |
 | [🎨 水印、图表、进度与扩展](/programmatic/export-advanced) | `.watermark()` / `.chart()` / `.writeHandler()` | 水印、多图表、进度回调，直接传入自定义处理器与转换器实例 |
 | [📥 基础导入与结果校验](/programmatic/import) | `FastExcelPlus.read()` | 流/文件/字节数组与加密读取，通过 `ImportResult` 获取行级与字段级校验错误 |
 | [🌊 大文件分批与多 Sheet 导入](/programmatic/batch-and-multi-sheet) | `.doReadBatch()` / `readSheets()` | 百万行大文件分批防 OOM 消费、多 Sheet 一次解析 |

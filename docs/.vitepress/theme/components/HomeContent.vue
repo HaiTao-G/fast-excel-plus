@@ -32,7 +32,7 @@ const pillars = [
   {
     icon: '⚡',
     title: '大文件友好与高兼容',
-    desc: '提供导入导出实时进度回调、大文件分批流式消费（防 OOM），核心引擎零 Servlet 依赖，兼容 Spring Boot 2.x 与 3.x。',
+    desc: '提供导入导出实时进度回调、大文件分批流式消费（防 OOM），核心引擎零 Servlet 依赖，兼容 Spring Boot 2.x / 3.x / 4.x。',
   },
 ]
 
@@ -152,19 +152,19 @@ interface DepTab {
 const depTabs: DepTab[] = [
   {
     id: 'maven',
-    label: 'Maven (Spring Boot 2.x / 3.x)',
+    label: 'Maven (Spring Boot 2.x / 3.x / 4.x)',
     lang: 'xml',
     code: `<dependency>
     <groupId>io.gitee.haitao1997</groupId>
     <artifactId>fast-excel-plus</artifactId>
-    <version>2.2.0</version>
+    <version>2.5.0</version>
 </dependency>`,
   },
   {
     id: 'gradle',
     label: 'Gradle',
     lang: 'groovy',
-    code: `implementation 'io.gitee.haitao1997:fast-excel-plus:2.2.0'`,
+    code: `implementation 'io.gitee.haitao1997:fast-excel-plus:2.5.0'`,
   },
   {
     id: 'standalone',
@@ -324,7 +324,7 @@ function currentDepTab(): DepTab {
     <!-- 5. 最新版本依赖与环境要求 -->
     <section class="fep-section">
       <div class="fep-section-header">
-        <h2>最新版本 · v2.2.0</h2>
+        <h2>最新版本 · v2.5.0</h2>
         <p>选择你的构建方式，一分钟集成到项目中</p>
       </div>
 
@@ -359,8 +359,8 @@ function currentDepTab(): DepTab {
         <div class="fep-env-box">
           <div class="fep-env-title">所需环境与兼容性</div>
           <ul>
-            <li>Java 版本：支持 <code>JDK 11+</code>（推荐 JDK 11 / 17 / 21）</li>
-            <li>Spring Boot：自动装配支持 <code>Spring Boot 2.7+</code>，编程式引擎零 Servlet 依赖，无缝兼容 <code>Spring Boot 3.x</code> 及非 Spring 应用</li>
+            <li>Java 版本：支持 <code>JDK 11+</code>（Spring Boot 4.x 需 <code>JDK 17+</code>，推荐 JDK 17 / 21）</li>
+            <li>Spring Boot：自动装配与 MVC 桥接单包兼容 <code>Spring Boot 2.7+</code>、<code>3.x</code> 与 <code>4.x</code>（含 Jakarta EE 11 / Servlet 6.1）及非 Spring 应用</li>
             <li>底层引擎：基于 <code>FastExcel 1.3.0</code>，自动处理 POI 依赖与兼容转换</li>
           </ul>
         </div>
