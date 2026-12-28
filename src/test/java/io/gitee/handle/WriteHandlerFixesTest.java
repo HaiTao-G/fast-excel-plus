@@ -3,6 +3,7 @@ package io.gitee.handle;
 import cn.idev.excel.annotation.ExcelIgnore;
 import cn.idev.excel.annotation.ExcelProperty;
 import io.gitee.annotation.*;
+import io.gitee.convert.ImageStringConverter;
 import io.gitee.listener.ExportProgressListener;
 import io.gitee.programmatic.FastExcelPlus;
 import io.gitee.util.ImageUtils;
@@ -261,6 +262,38 @@ class WriteHandlerFixesTest {
             assertTrue(ex.getMessage().contains("Blocked private/internal image URL host"));
         } finally {
             ImageUtils.setAllowPrivateNetwork(original);
+        }
+    }
+
+    @Data
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class ImageRow {
+        @ExcelProperty(value = "名称", index = 0)
+        private String name;
+
+        @ExcelProperty(value = "图片", index = 1, converter = ImageStringConverter.class)
+        @ExcelImage(width = 60, height = 60)
+        private String imageUrl;
+    }
+
+    @Test
+    void testMultiSheetExcelImageRendersOnFirstSheet() throws Exception {
+        String tinyPngBase64 = "data:image/png;base64,"
+                + "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        FastExcelPlus.export()
+                .sheet("主表", ImageRow.class, Collections.singletonList(new ImageRow("ModelA", tinyPngBase64)))
+                .sheet("工具参数", SheetStyleRow.class, Collections.singletonList(new SheetStyleRow("1", "2")))
+                .sheet("画布参数", SheetStyleRow.class, Collections.singletonList(new SheetStyleRow("3", "4")))
+                .writeTo(bos);
+
+        try (XSSFWorkbook wb = new XSSFWorkbook(new ByteArrayInputStream(bos.toByteArray()))) {
+            assertEquals(1, wb.getAllPictures().size(), "多 Sheet 导出时第 1 个 Sheet 的 @ExcelImage 应正常写入工作簿");
+            XSSFSheet firstSheet = wb.getSheetAt(0);
+            XSSFDrawing drawing = firstSheet.getDrawingPatriarch();
+            assertNotNull(drawing, "第 1 个 Sheet 应包含绘图对象");
+            assertEquals(1, drawing.getShapes().size(), "第 1 个 Sheet 应渲染 1 张图片");
         }
     }
 

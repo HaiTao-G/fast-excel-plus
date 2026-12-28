@@ -231,9 +231,10 @@ public class ExcelExportEngine implements ApplicationContextAware {
             builder.registerWriteHandler(new ExcelWatermarkWriteHandler(watermark));
         }
 
-        // Workbook 级批注与条件格式处理器内部按 sheetName 管理全工作簿，每个工作簿最多注册 1 次避免多 Sheet 重复写入
+        // Workbook 级批注、条件格式与图片处理器内部按 sheetName 管理全工作簿，每个工作簿最多注册 1 次避免多 Sheet 重复写入或丢失 afterWorkbookDispose 回调
         boolean commentHandlerRegistered = false;
         boolean conditionalFormatHandlerRegistered = false;
+        boolean imageHandlerRegistered = false;
         for (SheetConfig sheetConfig : config.getSheets()) {
             Class<?> dataClass = sheetConfig.getDataClass();
             if (dataClass == null) {
@@ -248,6 +249,10 @@ public class ExcelExportEngine implements ApplicationContextAware {
                     || hasAnnotationOnFields(dataClass, ConditionalFormats.class))) {
                 builder.registerWriteHandler(new ConditionalFormatWriteHandler());
                 conditionalFormatHandlerRegistered = true;
+            }
+            if (!imageHandlerRegistered && hasAnnotationOnFields(dataClass, ExcelImage.class)) {
+                builder.registerWriteHandler(new ImageWriteHandler());
+                imageHandlerRegistered = true;
             }
             int totalRows = sheetConfig.getData() != null ? sheetConfig.getData().size() : 0;
             if (totalRows > 0 && !config.getCharts().isEmpty()) {
@@ -371,11 +376,6 @@ public class ExcelExportEngine implements ApplicationContextAware {
         // ConditionalStyle
         if (dataClass != null && hasAnnotationOnFields(dataClass, ConditionalStyle.class)) {
             writerSheetBuilder.registerWriteHandler(new ConditionalStyleWriteHandler(dataClass));
-        }
-
-        // ExcelImage
-        if (dataClass != null && hasAnnotationOnFields(dataClass, ExcelImage.class)) {
-            writerSheetBuilder.registerWriteHandler(new ImageWriteHandler(dataClass));
         }
 
         // ExcelLine
