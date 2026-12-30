@@ -1,9 +1,12 @@
 <script setup lang="ts">
-import { ref } from 'vue'
-import { withBase } from 'vitepress'
+import { ref, computed } from 'vue'
+import { useData, withBase } from 'vitepress'
 import FeatureFinder from './FeatureFinder.vue'
 
-const pillars = [
+const { lang } = useData()
+const isEn = computed(() => (lang.value || '').toLowerCase().startsWith('en'))
+
+const pillarsZh = [
   {
     icon: '🚀',
     title: '声明式与编程式双修',
@@ -27,7 +30,7 @@ const pillars = [
   {
     icon: '🔐',
     title: '企业级安全与双向映射',
-    desc: '内置 @ExcelEnum / @ExcelMap / @ExcelDict 免 converter 统一双向转换、9 种敏感数据脱敏、表头多语言国际化及工作簿加解密。',
+    desc: '内置 @ExcelEnum / @ExcelMap / @ExcelDict 免 converter 统一双向转换、9 种敏感数据脱敏、表头与下拉多语言国际化及工作簿加解密。',
   },
   {
     icon: '⚡',
@@ -36,7 +39,42 @@ const pillars = [
   },
 ]
 
-const checklist = [
+const pillarsEn = [
+  {
+    icon: '🚀',
+    title: 'Declarative & Programmatic Dual Mode',
+    desc: 'Zero-boilerplate @ExportExcel / @ImportExcel in Controllers; fluent FastExcelPlus API in Services, scheduled jobs, and non-Spring environments.',
+  },
+  {
+    icon: '🧬',
+    title: 'Native Complex Data Modeling',
+    desc: 'Effortlessly handles nested object flattening, one-to-many list expansion & aggregation, Map dynamic headers, and cross-sheet hyperlinks.',
+  },
+  {
+    icon: '🛡️',
+    title: 'Single-Field & Cross-Field Validation',
+    desc: 'Combines JSR-380 / Jakarta Bean Validation with 10 cross-field rules, collecting row-level errors without interrupting valid rows.',
+  },
+  {
+    icon: '🎨',
+    title: 'Rich Styling & Visual Enhancements',
+    desc: 'Supports cascading cell merge, conditional styles, native conditional formatting, charts, watermarks, comments, dropdown validations, and freeze panes.',
+  },
+  {
+    icon: '🔐',
+    title: 'Enterprise Security & Bidirectional Mapping',
+    desc: 'Built-in @ExcelEnum / @ExcelMap / @ExcelDict without custom converters, 9 data-masking strategies, i18n headers & dropdowns, and workbook encryption.',
+  },
+  {
+    icon: '⚡',
+    title: 'Large-File Friendly & Broad Compatibility',
+    desc: 'Real-time progress callbacks and batched streaming import (OOM-safe), zero Servlet dependency in core engine, compatible with Spring Boot 2.x / 3.x / 4.x.',
+  },
+]
+
+const pillars = computed(() => (isEn.value ? pillarsEn : pillarsZh))
+
+const checklistZh = [
   '注解声明式与编程式统一内核，特性 100% 对齐',
   '单 Sheet / 多 Sheet / 模板填充 / 多 Sheet 一次导入',
   '大文件分批流式导入 doReadBatch()，避免全量 OOM',
@@ -46,10 +84,27 @@ const checklist = [
   'URL / 本地 / Base64 / byte[] 图片全链路导出与 Drawing 混合导入',
   'JSR-380 单字段校验 + 10 种跨字段组合校验规则',
   '条件样式 @ConditionalStyle + 原生条件格式 @ConditionalFormat',
-  '原生图表、防泄密水印、单元格批注、数据验证下拉框',
+  '原生图表、防泄密水印、单元格批注、国际化动态数据验证下拉框',
   '统一双向映射 @ExcelEnum / @ExcelMap / @ExcelDict（免写 converter）',
-  '9 种敏感数据脱敏 @Desensitize、表头国际化与工作簿密码加解密',
+  '9 种敏感数据脱敏 @Desensitize、多语言国际化与工作簿密码加解密',
 ]
+
+const checklistEn = [
+  'Unified engine for declarative annotations & programmatic Fluent API (100% feature parity)',
+  'Single-sheet, multi-sheet, template fill, and multi-sheet import in one pass',
+  'Batched streaming import via doReadBatch() to prevent OOM on large files',
+  'Cascading cell merge for identical values via @ExcelMerge',
+  'Nested object extraction/flattening and one-to-many @FlattenList expansion/aggregation',
+  'Map dynamic headers via @DynamicHeaders and cross-sheet hyperlinks via @RelatedSheet',
+  'Full-pipeline image export (URL / file / Base64 / byte[]) & hybrid Drawing import',
+  'JSR-380 / Jakarta single-field validation + 10 cross-field validation rules',
+  'Expression conditional style @ConditionalStyle + native @ConditionalFormat',
+  'Native charts, watermarks, cell comments, and i18n dynamic data validation dropdowns',
+  'Unified bidirectional mapping via @ExcelEnum / @ExcelMap / @ExcelDict (no custom converter)',
+  '9 sensitive data-masking strategies via @Desensitize, i18n support & workbook encryption',
+]
+
+const checklist = computed(() => (isEn.value ? checklistEn : checklistZh))
 
 interface CodeTab {
   id: string
@@ -58,7 +113,7 @@ interface CodeTab {
   code: string
 }
 
-const codeTabs: CodeTab[] = [
+const codeTabsZh: CodeTab[] = [
   {
     id: 'anno-export',
     label: '注解声明式导出',
@@ -120,11 +175,74 @@ public ApiResult<?> importUsers(
   },
 ]
 
-const activeCodeTab = ref(codeTabs[0].id)
+const codeTabsEn: CodeTab[] = [
+  {
+    id: 'anno-export',
+    label: 'Declarative Export',
+    file: 'UserExportController.java',
+    code: `@GetMapping("/export")
+@ExportExcel(
+    name = "UserReport_#{T(java.time.LocalDate).now()}",
+    sheets = @Sheet(sheetName = "Users", autoMerge = true),
+    watermark = @ExcelWatermark(text = "CONFIDENTIAL", opacity = 0.25)
+)
+public List<UserExportDTO> exportUsers() {
+    // Just return a List: masking, dict mapping, cell merge & download handled automatically
+    return userService.listExportUsers();
+}`,
+  },
+  {
+    id: 'prog-export',
+    label: 'Programmatic Streaming Export',
+    file: 'ReportJobService.java',
+    code: `// Works in Services, scheduled jobs, OSS uploads, or email attachments — zero Servlet dependency
+InputStream excelStream = FastExcelPlus.export()
+    .password("secret2026")
+    .sheet("Users", UserDTO.class, users).sheetAutoMerge(true)
+    .sheet("Orders", OrderDTO.class, orders, s -> s.getExcludes().add("internalNote"))
+    .watermark(new WatermarkConfig().setText("CONFIDENTIAL"))
+    .progressListener(myListener, 200)
+    .asInputStream();
+
+ossClient.putObject("reports", "monthly.xlsx", excelStream);`,
+  },
+  {
+    id: 'prog-import',
+    label: 'Batched / Multi-Sheet Import',
+    file: 'OrderImportService.java',
+    code: `// 1. Batched streaming consumption for large files (constant memory footprint)
+long total = FastExcelPlus.read(inputStream, OrderDTO.class)
+    .password("secret2026")
+    .doReadBatch(500, batch -> orderMapper.insertBatch(batch));
+
+// 2. Parse multiple sheets in a single pass with row-level validation errors
+FastExcelPlus.readSheets(file)
+    .sheet(0, UserDTO.class, res -> handleUsers(res.getData(), res.getErrors()))
+    .sheet("Orders", OrderDTO.class, res -> handleOrders(res.getData()))
+    .doRead();`,
+  },
+  {
+    id: 'anno-import',
+    label: 'Declarative Validated Import',
+    file: 'UserImportController.java',
+    code: `@PostMapping("/import")
+@ImportProgress(listener = MyImportProgressListener.class, interval = 100)
+public ApiResult<?> importUsers(
+        @ImportExcel(readListener = CrossFieldValidationListener.class)
+        List<UserImportDTO> users,
+        BindingResult bindingResult) {
+    // Runs JSR-380 single-field + 10 cross-field rules with exact row-number error reporting
+    return userService.saveValidRows(users, bindingResult);
+}`,
+  },
+]
+
+const codeTabs = computed(() => (isEn.value ? codeTabsEn : codeTabsZh))
+const activeCodeTab = ref('anno-export')
 const copiedCode = ref(false)
 
 function currentCodeTab(): CodeTab {
-  return codeTabs.find((t) => t.id === activeCodeTab.value) || codeTabs[0]
+  return codeTabs.value.find((t) => t.id === activeCodeTab.value) || codeTabs.value[0]
 }
 
 async function copyText(text: string, target: 'code' | 'dep') {
@@ -149,7 +267,7 @@ interface DepTab {
   code: string
 }
 
-const depTabs: DepTab[] = [
+const depTabsZh: DepTab[] = [
   {
     id: 'maven',
     label: 'Maven (Spring Boot 2.x / 3.x / 4.x)',
@@ -157,14 +275,14 @@ const depTabs: DepTab[] = [
     code: `<dependency>
     <groupId>io.gitee.haitao1997</groupId>
     <artifactId>fast-excel-plus</artifactId>
-    <version>2.5.0</version>
+    <version>2.7.0</version>
 </dependency>`,
   },
   {
     id: 'gradle',
     label: 'Gradle',
     lang: 'groovy',
-    code: `implementation 'io.gitee.haitao1997:fast-excel-plus:2.5.0'`,
+    code: `implementation 'io.gitee.haitao1997:fast-excel-plus:2.7.0'`,
   },
   {
     id: 'standalone',
@@ -180,11 +298,43 @@ ImportResult<UserDTO> result = FastExcelPlus.read("/tmp/report.xlsx", UserDTO.cl
   },
 ]
 
-const activeDepTab = ref(depTabs[0].id)
+const depTabsEn: DepTab[] = [
+  {
+    id: 'maven',
+    label: 'Maven (Spring Boot 2.x / 3.x / 4.x)',
+    lang: 'xml',
+    code: `<dependency>
+    <groupId>io.gitee.haitao1997</groupId>
+    <artifactId>fast-excel-plus</artifactId>
+    <version>2.7.0</version>
+</dependency>`,
+  },
+  {
+    id: 'gradle',
+    label: 'Gradle',
+    lang: 'groovy',
+    code: `implementation 'io.gitee.haitao1997:fast-excel-plus:2.7.0'`,
+  },
+  {
+    id: 'standalone',
+    label: 'Standalone Java (No Spring)',
+    lang: 'java',
+    code: `// No Spring container required — call FastExcelPlus directly
+FastExcelPlus.export(dataList)
+    .sheetName("Report")
+    .writeToFile("/tmp/report.xlsx");
+
+ImportResult<UserDTO> result = FastExcelPlus.read("/tmp/report.xlsx", UserDTO.class)
+    .doReadWithResult();`,
+  },
+]
+
+const depTabs = computed(() => (isEn.value ? depTabsEn : depTabsZh))
+const activeDepTab = ref('maven')
 const copiedDep = ref(false)
 
 function currentDepTab(): DepTab {
-  return depTabs.find((t) => t.id === activeDepTab.value) || depTabs[0]
+  return depTabs.value.find((t) => t.id === activeDepTab.value) || depTabs.value[0]
 }
 </script>
 
@@ -201,11 +351,11 @@ function currentDepTab(): DepTab {
       </div>
     </section>
 
-    <!-- 2. 特性清单 + 架构图（左右分栏，致敬 forest.kim 经典结构） -->
+    <!-- 2. 特性清单 + 架构图 -->
     <section class="fep-section">
       <div class="fep-section-header">
-        <h2>特性与双引擎架构</h2>
-        <p>注解声明式与编程式底层完全同源，避免功能割裂与重复维护</p>
+        <h2>{{ isEn ? 'Features & Unified Dual-Engine Architecture' : '特性与双引擎架构' }}</h2>
+        <p>{{ isEn ? 'Declarative annotations and programmatic API share the exact same core engine with zero drift' : '注解声明式与编程式底层完全同源，避免功能割裂与重复维护' }}</p>
       </div>
 
       <div class="fep-arch-split">
@@ -217,42 +367,42 @@ function currentDepTab(): DepTab {
         </ul>
 
         <div class="fep-arch-card">
-          <div class="fep-arch-caption">fast-excel-plus 双模式统一架构</div>
+          <div class="fep-arch-caption">{{ isEn ? 'fast-excel-plus Dual-Mode Unified Architecture' : 'fast-excel-plus 双模式统一架构' }}</div>
 
           <div class="fep-arch-row fep-arch-two">
             <div class="fep-node fep-node-entry">
-              <div class="fep-node-title">注解声明式（Web 层）</div>
+              <div class="fep-node-title">{{ isEn ? 'Declarative (Web Layer)' : '注解声明式（Web 层）' }}</div>
               <div class="fep-node-sub">@ExportExcel / @ImportExcel</div>
             </div>
             <div class="fep-node fep-node-entry">
-              <div class="fep-node-title">编程式 API（任意场景）</div>
+              <div class="fep-node-title">{{ isEn ? 'Programmatic API (Anywhere)' : '编程式 API（任意场景）' }}</div>
               <div class="fep-node-sub">FastExcelPlus / FastExcelWeb</div>
             </div>
           </div>
 
-          <div class="fep-arch-arrow">▼ 统一配置模型 ExportConfig / ImportConfig ▼</div>
+          <div class="fep-arch-arrow">{{ isEn ? '▼ Unified Config Model: ExportConfig / ImportConfig ▼' : '▼ 统一配置模型 ExportConfig / ImportConfig ▼' }}</div>
 
           <div class="fep-node fep-node-core">
-            <div class="fep-node-title">统一核心引擎（零 Servlet 依赖）</div>
+            <div class="fep-node-title">{{ isEn ? 'Unified Core Engine (Zero Servlet Dependency)' : '统一核心引擎（零 Servlet 依赖）' }}</div>
             <div class="fep-node-tags">
               <span>ExcelExportEngine</span>
               <span>ExcelImportEngine</span>
             </div>
           </div>
 
-          <div class="fep-arch-arrow">▼ 自动识别注解与增强插件链 ▼</div>
+          <div class="fep-arch-arrow">{{ isEn ? '▼ Auto-Detected Annotations & Handler Chain ▼' : '▼ 自动识别注解与增强插件链 ▼' }}</div>
 
           <div class="fep-node fep-node-plugins">
-            <div class="fep-node-title">企业级增强处理器与转换器</div>
+            <div class="fep-node-title">{{ isEn ? 'Enterprise Handlers & Converters' : '企业级增强处理器与转换器' }}</div>
             <div class="fep-plugin-grid">
-              <span>合并 / 样式</span>
-              <span>图表 / 水印</span>
-              <span>批注 / 验证</span>
-              <span>枚举 / Map 映射</span>
-              <span>图片 / 国际化</span>
-              <span>单/跨字段校验</span>
-              <span>嵌套 / 展开</span>
-              <span>分批 / 进度</span>
+              <span>{{ isEn ? 'Merge / Style' : '合并 / 样式' }}</span>
+              <span>{{ isEn ? 'Chart / Watermark' : '图表 / 水印' }}</span>
+              <span>{{ isEn ? 'Comment / Validation' : '批注 / 验证' }}</span>
+              <span>{{ isEn ? 'Enum / Map' : '枚举 / Map 映射' }}</span>
+              <span>{{ isEn ? 'Image / i18n' : '图片 / 国际化' }}</span>
+              <span>{{ isEn ? 'Field / Cross Rules' : '单/跨字段校验' }}</span>
+              <span>{{ isEn ? 'Nested / Flatten' : '嵌套 / 展开' }}</span>
+              <span>{{ isEn ? 'Batch / Progress' : '分批 / 进度' }}</span>
             </div>
           </div>
 
@@ -260,7 +410,7 @@ function currentDepTab(): DepTab {
 
           <div class="fep-node fep-node-bottom">
             <div class="fep-node-title">FastExcel 1.3.0 &amp; Apache POI</div>
-            <div class="fep-node-sub">支持 XLSX / XLS · 内存模式 / 流式模式 · 加密保护</div>
+            <div class="fep-node-sub">{{ isEn ? 'XLSX / XLS · In-Memory / Streaming · Encryption' : '支持 XLSX / XLS · 内存模式 / 流式模式 · 加密保护' }}</div>
           </div>
         </div>
       </div>
@@ -269,8 +419,8 @@ function currentDepTab(): DepTab {
     <!-- 3. 双范式代码体验 -->
     <section class="fep-section">
       <div class="fep-section-header">
-        <h2>一行注解，或一条链式语句</h2>
-        <p>按业务场景自由选择声明式或编程式，无缝切换</p>
+        <h2>{{ isEn ? 'One Annotation, or One Fluent Call' : '一行注解，或一条链式语句' }}</h2>
+        <p>{{ isEn ? 'Pick declarative or programmatic style freely per use case' : '按业务场景自由选择声明式或编程式，无缝切换' }}</p>
       </div>
 
       <div class="fep-code-showcase">
@@ -300,7 +450,7 @@ function currentDepTab(): DepTab {
               class="fep-copy-btn"
               @click="copyText(currentCodeTab().code, 'code')"
             >
-              {{ copiedCode ? '✓ 已复制' : '复制代码' }}
+              {{ copiedCode ? (isEn ? '✓ Copied' : '✓ 已复制') : (isEn ? 'Copy Code' : '复制代码') }}
             </button>
           </div>
           <pre class="fep-code-pre"><code>{{ currentCodeTab().code }}</code></pre>
@@ -312,10 +462,12 @@ function currentDepTab(): DepTab {
     <section class="fep-section">
       <div class="fep-section-header fep-section-header-row">
         <div>
-          <h2>功能导航地图</h2>
-          <p>按分类筛选或输入关键词，一秒直达对应的注解与编程式文档</p>
+          <h2>{{ isEn ? 'Feature Map' : '功能导航地图' }}</h2>
+          <p>{{ isEn ? 'Filter by category or keyword to jump straight to annotation and programmatic docs' : '按分类筛选或输入关键词，一秒直达对应的注解与编程式文档' }}</p>
         </div>
-        <a :href="withBase('/guide/feature-map')" class="fep-more-link">打开完整功能速查表 →</a>
+        <a :href="withBase(isEn ? '/en/guide/feature-map' : '/guide/feature-map')" class="fep-more-link">
+          {{ isEn ? 'Open Full Feature Reference →' : '打开完整功能速查表 →' }}
+        </a>
       </div>
 
       <FeatureFinder />
@@ -324,8 +476,8 @@ function currentDepTab(): DepTab {
     <!-- 5. 最新版本依赖与环境要求 -->
     <section class="fep-section">
       <div class="fep-section-header">
-        <h2>最新版本 · v2.5.0</h2>
-        <p>选择你的构建方式，一分钟集成到项目中</p>
+        <h2>{{ isEn ? 'Latest Release · v2.7.0' : '最新版本 · v2.7.0' }}</h2>
+        <p>{{ isEn ? 'Choose your build tool and integrate in under a minute' : '选择你的构建方式，一分钟集成到项目中' }}</p>
       </div>
 
       <div class="fep-dep-card">
@@ -350,15 +502,20 @@ function currentDepTab(): DepTab {
               class="fep-copy-btn"
               @click="copyText(currentDepTab().code, 'dep')"
             >
-              {{ copiedDep ? '✓ 已复制' : '复制' }}
+              {{ copiedDep ? (isEn ? '✓ Copied' : '✓ 已复制') : (isEn ? 'Copy' : '复制') }}
             </button>
           </div>
           <pre class="fep-code-pre"><code>{{ currentDepTab().code }}</code></pre>
         </div>
 
         <div class="fep-env-box">
-          <div class="fep-env-title">所需环境与兼容性</div>
-          <ul>
+          <div class="fep-env-title">{{ isEn ? 'Requirements & Compatibility' : '所需环境与兼容性' }}</div>
+          <ul v-if="isEn">
+            <li>Java: supports <code>JDK 11+</code> (<code>JDK 17+</code> for Spring Boot 4.x; JDK 17 / 21 recommended)</li>
+            <li>Spring Boot: single-JAR compatibility for <code>Spring Boot 2.7+</code>, <code>3.x</code>, and <code>4.x</code> (including Jakarta EE 11 / Servlet 6.1) plus standalone Java apps</li>
+            <li>Core Engine: built on <code>FastExcel 1.3.0</code> with automatic Apache POI dependency management</li>
+          </ul>
+          <ul v-else>
             <li>Java 版本：支持 <code>JDK 11+</code>（Spring Boot 4.x 需 <code>JDK 17+</code>，推荐 JDK 17 / 21）</li>
             <li>Spring Boot：自动装配与 MVC 桥接单包兼容 <code>Spring Boot 2.7+</code>、<code>3.x</code> 与 <code>4.x</code>（含 Jakarta EE 11 / Servlet 6.1）及非 Spring 应用</li>
             <li>底层引擎：基于 <code>FastExcel 1.3.0</code>，自动处理 POI 依赖与兼容转换</li>
