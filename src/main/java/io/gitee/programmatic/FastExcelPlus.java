@@ -12,6 +12,7 @@ import io.gitee.listener.ImportProgressListener;
 import java.io.*;
 import java.util.*;
 import java.util.function.Consumer;
+import java.util.function.UnaryOperator;
 
 /**
  * 编程式 Excel 导出与导入入口
@@ -318,6 +319,50 @@ public final class FastExcelPlus {
             if (mappings != null) {
                 mappings.forEach(config::addMapping);
             }
+            return this;
+        }
+
+        /**
+         * 添加运行时动态下拉验证选项列表（配合 @ExcelValidation(type = LIST) 使用，key 匹配 optionsKey 或字段名）
+         */
+        public FastExcelPlusBuilder validationOptions(String key, Collection<String> options) {
+            config.addValidationOptions(key, options);
+            return this;
+        }
+
+        /**
+         * 添加运行时动态下拉验证选项数组（配合 @ExcelValidation(type = LIST) 使用，key 匹配 optionsKey 或字段名）
+         */
+        public FastExcelPlusBuilder validationOptions(String key, String... options) {
+            if (options != null) {
+                config.addValidationOptions(key, Arrays.asList(options));
+            }
+            return this;
+        }
+
+        /**
+         * 批量添加运行时动态下拉验证选项表
+         */
+        public FastExcelPlusBuilder validationOptions(Map<String, ? extends Collection<String>> optionsMap) {
+            if (optionsMap != null) {
+                optionsMap.forEach(config::addValidationOptions);
+            }
+            return this;
+        }
+
+        /**
+         * 显式指定导出语种（用于异步任务或非 Spring 环境的国际化文案与动态下拉选项解析）
+         */
+        public FastExcelPlusBuilder locale(Locale locale) {
+            config.setLocale(locale);
+            return this;
+        }
+
+        /**
+         * 自定义国际化占位符解析器（输入 {key} 中的 key，返回译文；返回 null 时保留原占位符）
+         */
+        public FastExcelPlusBuilder i18nResolver(UnaryOperator<String> i18nResolver) {
+            config.setI18nResolver(i18nResolver);
             return this;
         }
 

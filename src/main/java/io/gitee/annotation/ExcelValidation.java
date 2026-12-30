@@ -1,5 +1,7 @@
 package io.gitee.annotation;
 
+import io.gitee.service.ValidationOptionsProvider;
+
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
@@ -51,12 +53,36 @@ public @interface ExcelValidation {
 	/**
 	 * 下拉列表选项（type = LIST 时使用）
 	 * <p>
-	 * 例如：{"男", "女"}、{"是", "否"}
+	 * 例如：{"男", "女"}、{"是", "否"}；支持 {@code {message.key}} 占位符国际化，如：{"{gender.male}", "{gender.female}"}。
+	 * 若同时配置了编程式 {@code validationOptions} 或 {@link #optionsProvider()}，优先级高于本静态数组；
+	 * 若均未配置且同字段存在 {@code @ExcelDict}/{@code @ExcelMap}/{@code @ExcelEnum}，将自动复用其标签集合。
 	 * </p>
 	 *
 	 * @return 选项数组
 	 */
 	String[] options() default {};
+
+	/**
+	 * 动态下拉列表选项提供者（type = LIST 时使用）
+	 * <p>
+	 * 适用于从数据库、多语言字典表或远程服务按当前 {@link java.util.Locale} 动态获取选项。
+	 * Spring 环境下优先从容器获取 Bean，非 Spring 环境自动通过无参构造实例化。
+	 * </p>
+	 *
+	 * @return 选项提供者类型
+	 */
+	Class<? extends ValidationOptionsProvider> optionsProvider() default ValidationOptionsProvider.NoneOptionsProvider.class;
+
+	/**
+	 * 动态下拉选项的键名（type = LIST 时使用）
+	 * <p>
+	 * 配合编程式 {@code FastExcelPlus.export(...).validationOptions(key, list)} 或 {@link #optionsProvider()} 使用；
+	 * 未指定时默认使用当前字段名。
+	 * </p>
+	 *
+	 * @return 选项键名
+	 */
+	String optionsKey() default "";
 
 	/**
 	 * 最小值（type = NUMBER_RANGE、INTEGER、DECIMAL 时使用）

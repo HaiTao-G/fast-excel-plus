@@ -7,6 +7,8 @@ outline: [2, 3]
 
 `@ExcelValidation` 用于在导出的 Excel（尤其是导入模板）中为指定列添加原生数据验证规则，支持下拉列表、数值范围、整数、小数、日期、时间、文本长度、自定义公式及纯输入提示，有效约束用户填写规范。
 
+同时内置**国际化与动态下拉选项**能力：支持 `{key}` 占位符翻译、`ValidationOptionsProvider` 动态拉取、编程式 `.validationOptions(...)` 传参、自动复用同字段 `@ExcelDict` / `@ExcelMap` / `@ExcelEnum` 标签，以及超 255 字符 / 含逗号选项自动降级隐藏 Sheet（兼容 SXSSF 流式模式）。
+
 ## 实体类配置示例
 
 ```java
@@ -130,12 +132,85 @@ FastExcelPlus.export(employees)
     .writeTo(outputStream);
 ```
 
+## 国际化与动态下拉选项
+
+针对多语言导出模板或选项来自数据库/字典中心的场景，`@ExcelValidation` 提供 4 级下拉选项解析与统一 `{key}` 占位符文案翻译：
+
+### 1. `{key}` 占位符国际化（覆盖选项、错误框与提示框）
+
+与表头国际化 `I18nHeaderCellWriteHandler` 保持一致，在 `options`、`errorTitle`、`errorMessage`、`promptTitle`、`promptMessage` 中使用 `{message.key}` 占位符即可：
+
+```java
+@ExcelProperty("{col.gender}")
+@ExcelValidation(
+    type = ValidationType.LIST,
+    options = {"{gender.male}", "{gender.female}"},
+    errorTitle = "{validation.error.title}",
+    errorMessage = "{validation.gender.error}",
+    promptTitle = "{validation.prompt.title}",
+    promptMessage = "{validation.gender.prompt}",
+    showPromptBox = true
+)
+private String gender;
+```
+
+- **Spring 环境**：自动使用容器中的 `MessageSource` 按当前 `Locale`（优先取 `.locale(...)`，否则取 `LocaleContextHolder.getLocale()`）解析，未命中 key 时保留原文。
+- **非 Spring 纯 Java 环境**：通过 `.i18nResolver(key -> resourceBundle.getString(key))` 传入自定义解析函数即可。
+
+### 2. `ValidationOptionsProvider` 动态提供多语言选项
+
+适合选项来自数据库、多语言字典表或远程接口的场景。Spring 环境下优先从容器获取 Bean，非 Spring 环境自动降级为无参实例化：
+
+```java
+@Component
+public class CountryOptionsProvider implements ValidationOptionsProvider {
+    @Override
+    public List<String> getOptions(String key, Field field, Locale locale) {
+        return Locale.US.equals(locale)
+            ? Arrays.asList("China", "United States", "Japan")
+            : Arrays.asList("中国", "美国", "日本");
+    }
+}
+
+// 实体类配置
+@ExcelProperty("国家")
+@ExcelValidation(
+    type = ValidationType.LIST,
+    optionsProvider = CountryOptionsProvider.class,
+    optionsKey = "country"
+)
+private String country;
+```
+
+### 3. 编程式 `.validationOptions(...)` 与自动复用映射注解
+
+- **编程式直接传入**（优先级最高，key 匹配 `optionsKey` 或字段名）：
+
+```java
+FastExcelPlus.export(rows)
+    .dataClass(I18nDataValidationDTO.class)
+    .locale(Locale.US)
+    .validationOptions("country", Arrays.asList("Germany", "France", "United Kingdom"))
+    .mapping("dept", deptI18nMap)
+    .writeTo(outputStream);
+```
+
+- **自动复用同字段映射注解**：当 `type = ValidationType.LIST` 且未配置 `validationOptions` / `optionsProvider` / `options` 时，自动从同字段的 `@ExcelDict`（需实现 `DictService#getLabels(dictType)`）、`@ExcelMap` 或 `@ExcelEnum` 提取全部展示标签作为下拉项，保证单元格值与下拉列表语言严格一致。
+
+### 4. 解析优先级与 255 字符自动隐藏 Sheet 降级
+
+- **下拉选项解析优先级**：编程式 `validationOptions` > `optionsProvider` > 静态 `options` > 同字段 `@ExcelDict` / `@ExcelMap` / `@ExcelEnum` 标签；最终结果统一过滤空项、执行 `{key}` 翻译并去重保序。
+- **超长与含逗号保护**：当下拉选项总长度超过 Excel 255 字符上限，或任意选项本身包含逗号 `,` 时，框架会自动在工作簿中创建隐藏字典 Sheet（`_fep_validation_dict`）并改用公式引用（如 `'_fep_validation_dict'!$A$1:$A$150`），兼容 `SXSSF` 流式模式，无需切换 `inMemory(true)`。
+- **多级表头默认起始行**：未显式指定 `validationStartRow` 时，自动从当前 Sheet 表头行数之后的首行数据开始生效。
+
 ## `@ExcelValidation` 属性说明
 
 | API | 作用 | 类型 | 默认值 |
 | :--- | :--- | :--- | :--- |
 | `type` | 验证类型：`LIST`、`NUMBER_RANGE`、`INTEGER`、`DECIMAL`、`DATE`、`TIME`、`TEXT_LENGTH`、`FORMULA`、`ANY` | `ValidationType` | 必填 |
-| `options` | 下拉列表可选项数组，当 `type = ValidationType.LIST` 时使用 | `String[]` | `{}` |
+| `options` | 下拉列表可选项数组（支持 `{key}` 占位符国际化），当 `type = ValidationType.LIST` 时使用 | `String[]` | `{}` |
+| `optionsProvider` | 动态下拉选项提供者类（Spring Bean 优先，按 `Locale` 返回选项），当 `type = ValidationType.LIST` 时使用 | `Class<? extends ValidationOptionsProvider>` | `NoneOptionsProvider.class` |
+| `optionsKey` | 动态下拉选项键名（配合 `.validationOptions(key, list)` 或 `optionsProvider` 使用；留空默认取字段名） | `String` | `""` |
 | `min` | 允许的最小值，当 `type` 为 `NUMBER_RANGE`、`INTEGER`、`DECIMAL` 时使用 | `double` | `Double.MIN_VALUE` |
 | `max` | 允许的最大值，当 `type` 为 `NUMBER_RANGE`、`INTEGER`、`DECIMAL` 时使用 | `double` | `Double.MAX_VALUE` |
 | `minLength` | 允许的最小文本长度，当 `type = ValidationType.TEXT_LENGTH` 时使用 | `int` | `0` |
@@ -158,6 +233,9 @@ FastExcelPlus.export(employees)
 | `@Sheet(validationEndRow)` | 数据验证结束行索引（从 `0` 开始，`-1` 表示使用默认值 `65535`） | `int` | `-1` |
 | `FastExcelPlusBuilder.validationStartRow(int)` | 编程式设置当前 Sheet 的数据验证起始行 | `int` | `-1` |
 | `FastExcelPlusBuilder.validationEndRow(int)` | 编程式设置当前 Sheet 的数据验证结束行 | `int` | `-1` |
+| `FastExcelPlusBuilder.validationOptions(String, Collection/String...)` | 编程式传入动态下拉验证选项（优先级高于 `optionsProvider` 与静态 `options`） | `(String, Collection<String>)` | 空 Map |
+| `FastExcelPlusBuilder.locale(Locale)` | 显式指定导出语种（用于异步任务或非 Spring 环境的国际化文案与动态选项解析） | `Locale` | `null`（自动取 `LocaleContextHolder` / 系统默认） |
+| `FastExcelPlusBuilder.i18nResolver(UnaryOperator<String>)` | 自定义 `{key}` 占位符解析器（非 Spring 环境或覆盖默认 `MessageSource`） | `UnaryOperator<String>` | `null` |
 
 ## `ValidationType` 枚举说明
 

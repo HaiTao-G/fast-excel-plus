@@ -179,6 +179,30 @@ public final class FieldMappingMeta {
         return resolveReadValue(trimmed, targetType, mapping::getValue, mapping);
     }
 
+    /**
+     * 获取当前字段映射的全部合法展示标签（保持定义顺序）
+     * <p>
+     * 供 {@code @ExcelValidation(type = ValidationType.LIST)} 在未显式配置 {@code options} 时自动复用。
+     * </p>
+     *
+     * @return 展示标签集合，无可用映射时返回空集合
+     */
+    public Collection<String> getAllLabels() {
+        if (kind == Kind.DICT) {
+            DictService dictService = DictConverter.getDictService();
+            if (dictService == null) {
+                return Collections.emptyList();
+            }
+            List<String> labels = dictService.getLabels(dictType);
+            return labels != null ? labels : Collections.emptyList();
+        }
+        BiMapping mapping = resolveActiveBiMapping();
+        if (mapping == null || mapping.isEmpty()) {
+            return Collections.emptyList();
+        }
+        return mapping.getAllLabels();
+    }
+
     // ========== 内部实现 ==========
 
     private String resolveWriteLabel(String rawStr, boolean isEnumValue,

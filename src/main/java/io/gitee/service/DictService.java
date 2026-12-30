@@ -1,5 +1,8 @@
 package io.gitee.service;
 
+import java.util.Collections;
+import java.util.List;
+
 /**
  * 字典服务接口
  * <p>
@@ -52,5 +55,19 @@ public interface DictService {
      * @return 字典值，如：1
      */
     String getValue(String dictType, String dictLabel);
+
+    /**
+     * 根据字典类型获取当前语种下的全部字典标签
+     * <p>
+     * 用于 {@code @ExcelValidation(type = ValidationType.LIST)} 自动联动 {@code @ExcelDict} 生成下拉选项。
+     * 默认返回空列表，保持向后兼容。
+     * </p>
+     *
+     * @param dictType 字典类型，如：sys_user_sex
+     * @return 字典标签列表
+     */
+    default List<String> getLabels(String dictType) {
+        return Collections.emptyList();
+    }
 }
 

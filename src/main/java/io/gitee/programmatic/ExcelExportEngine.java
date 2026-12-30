@@ -30,6 +30,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.BeanUtils;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.ApplicationContextAware;
+import org.springframework.context.MessageSource;
+import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.util.StringUtils;
 
 import org.apache.poi.ss.usermodel.Workbook;
@@ -40,6 +42,7 @@ import java.lang.annotation.Annotation;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.util.*;
+import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 
 /**
@@ -223,8 +226,18 @@ public class ExcelExportEngine implements ApplicationContextAware {
                 builder.registerWriteHandler(handler);
             }
         }
-        if (config.isI18nHeader() && i18nHeaderCellWriteHandler != null) {
-            builder.registerWriteHandler(i18nHeaderCellWriteHandler);
+        if (config.isI18nHeader()) {
+            if (config.getI18nResolver() != null || config.getLocale() != null) {
+                Locale effectiveLocale = resolveEffectiveLocale(config);
+                UnaryOperator<String> resolver = resolveI18nResolver(config, effectiveLocale);
+                if (resolver != null) {
+                    builder.registerWriteHandler(new I18nHeaderCellWriteHandler(resolver));
+                } else if (i18nHeaderCellWriteHandler != null) {
+                    builder.registerWriteHandler(i18nHeaderCellWriteHandler);
+                }
+            } else if (i18nHeaderCellWriteHandler != null) {
+                builder.registerWriteHandler(i18nHeaderCellWriteHandler);
+            }
         }
 
         if (hasWatermark) {
@@ -368,9 +381,13 @@ public class ExcelExportEngine implements ApplicationContextAware {
 
         // ExcelValidation
         if (dataClass != null && hasAnnotationOnFields(dataClass, ExcelValidation.class)) {
-            int startRow = sheetConfig.getValidationStartRow() >= 0 ? sheetConfig.getValidationStartRow() : 1;
+            Integer startRow = sheetConfig.getValidationStartRow() >= 0 ? sheetConfig.getValidationStartRow() : null;
             int endRow = sheetConfig.getValidationEndRow() >= 0 ? sheetConfig.getValidationEndRow() : 65535;
-            writerSheetBuilder.registerWriteHandler(new ExcelValidationWriteHandler(dataClass, startRow, endRow));
+            Locale effectiveLocale = resolveEffectiveLocale(config);
+            UnaryOperator<String> i18nResolver = resolveI18nResolver(config, effectiveLocale);
+            writerSheetBuilder.registerWriteHandler(new ExcelValidationWriteHandler(
+                    dataClass, startRow, endRow, applicationContext,
+                    config.getValidationOptions(), i18nResolver, effectiveLocale));
         }
 
         // ConditionalStyle
@@ -629,6 +646,37 @@ public class ExcelExportEngine implements ApplicationContextAware {
             A annotation = current.getAnnotation(annotationType);
             if (annotation != null) {
                 return annotation;
+            }
+        }
+        return null;
+    }
+
+    private Locale resolveEffectiveLocale(ExportConfig config) {
+        if (config != null && config.getLocale() != null) {
+            return config.getLocale();
+        }
+        try {
+            Locale contextLocale = LocaleContextHolder.getLocale();
+            if (contextLocale != null) {
+                return contextLocale;
+            }
+        } catch (Throwable ignored) {
+            // 非 Spring 环境降级为系统默认 Locale
+        }
+        return Locale.getDefault();
+    }
+
+    private UnaryOperator<String> resolveI18nResolver(ExportConfig config, Locale locale) {
+        if (config != null && config.getI18nResolver() != null) {
+            return config.getI18nResolver();
+        }
+        ApplicationContext ctx = this.applicationContext;
+        if (ctx != null) {
+            try {
+                MessageSource messageSource = ctx.getBean(MessageSource.class);
+                return key -> messageSource.getMessage(key, null, null, locale);
+            } catch (Throwable ignored) {
+                // 容器无 MessageSource 或非 Spring 环境，跳过占位符翻译
             }
         }
         return null;

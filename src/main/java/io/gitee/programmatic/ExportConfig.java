@@ -12,8 +12,10 @@ import lombok.Data;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.function.UnaryOperator;
 
@@ -79,6 +81,18 @@ public class ExportConfig {
      */
     private Map<String, Map<?, String>> mappings = new LinkedHashMap<>();
     /**
+     * 运行时动态下拉验证选项表（key -> 选项列表），配合 @ExcelValidation(type = LIST) 使用
+     */
+    private Map<String, List<String>> validationOptions = new LinkedHashMap<>();
+    /**
+     * 显式指定的导出语种（为空时默认取 Spring LocaleContextHolder 或系统默认 Locale）
+     */
+    private Locale locale;
+    /**
+     * 自定义国际化文案解析器（输入占位符 key，返回翻译文本；返回 null 时保留原占位符）
+     */
+    private UnaryOperator<String> i18nResolver;
+    /**
      * 可选的 WriterBuilder 后置定制器（用于注解模式兼容旧版 WriterBuilderEnhancer）
      */
     private UnaryOperator<ExcelWriterBuilder> writerBuilderCustomizer;
@@ -89,6 +103,16 @@ public class ExportConfig {
     public ExportConfig addMapping(String key, Map<?, String> mapping) {
         if (key != null && !key.isEmpty() && mapping != null) {
             this.mappings.put(key, mapping);
+        }
+        return this;
+    }
+
+    /**
+     * 添加运行时动态下拉验证选项列表
+     */
+    public ExportConfig addValidationOptions(String key, Collection<String> options) {
+        if (key != null && !key.isEmpty() && options != null) {
+            this.validationOptions.put(key, new ArrayList<>(options));
         }
         return this;
     }

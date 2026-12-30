@@ -94,7 +94,7 @@ FastExcelPlus.export(dataList)
 无需任何额外配置，`ExcelExportEngine` 会自动扫描实体类（含父类继承字段）上的增强注解：
 
 - `@ExcelMerge`（配合 `.autoMerge(true)` 或 `.sheetAutoMerge(true)` 实现同值级联合并）
-- `@ExcelValidation`（下拉选项与数据验证，支持 `.validationStartRow(...)` / `.validationEndRow(...)`）
+- `@ExcelValidation`（下拉选项与数据验证，支持 `{key}` 国际化、`ValidationOptionsProvider`、`.validationOptions(...)`、映射复用、超 255 字符隐藏 Sheet 降级及 `.validationStartRow(...)` / `.validationEndRow(...)`）
 - `@ConditionalStyle` / `@ConditionalFormat` / `@ConditionalFormats`（条件样式与原生条件格式）
 - `@ExcelComment`（单元格批注）
 - `@ExcelImage`（多来源图片导出，支持 v2.2 锚点模式）
@@ -171,4 +171,7 @@ FastExcelPlus.export(dataList)
 | `converter(Class<? extends Converter>... converters)` | 注册自定义 `Converter` 类（由引擎无参实例化） | `(Class<? extends Converter>...) -> FastExcelPlusBuilder` | 空列表 |
 | `headGenerator(Class<? extends HeadGenerator> headGeneratorClass)` | 设置全局自定义表头生成器（Spring 环境下优先从容器获取 Bean） | `(Class<? extends HeadGenerator>) -> FastExcelPlusBuilder` | `null` |
 | `sheetHeadGenerator(Class<? extends HeadGenerator> headGeneratorClass)` | 设置当前 Sheet 自定义表头生成器（优先级高于全局） | `(Class<? extends HeadGenerator>) -> FastExcelPlusBuilder` | `null` |
+| `validationOptions(String key, Collection<String> options)` | 为 `@ExcelValidation(type = LIST)` 动态传入下拉选项（支持 `String...` 与批量 Map 重载） | `(String, Collection<String>) -> FastExcelPlusBuilder` | 空 Map |
+| `locale(Locale locale)` | 显式指定导出语种（用于异步任务或非 Spring 环境的国际化与动态选项） | `(Locale) -> FastExcelPlusBuilder` | `null` |
+| `i18nResolver(UnaryOperator<String> i18nResolver)` | 自定义 `{key}` 占位符翻译函数（非 Spring 环境或覆盖 `MessageSource`） | `(UnaryOperator<String>) -> FastExcelPlusBuilder` | `null` |
 | `engine(ExcelExportEngine engine)` | 显式覆盖本次导出使用的 `ExcelExportEngine` 实例 | `(ExcelExportEngine) -> FastExcelPlusBuilder` | `FastExcelPlus.getDefaultExportEngine()` |
